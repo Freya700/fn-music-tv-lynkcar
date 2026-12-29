@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Media3 自带的 values-zh-rCN 资源里，按钮标题是「跳转到上一项」「跳转到下一项」；
+      中文车机区域是 zh-CN，会优先命中带区域限定的库资源，覆盖 values/ 里的默认值。
+      这里在 zh-rCN 下再覆盖一次，保证通知按钮只显示 2~3 个字，不再换行重叠。
+    -->
+    <string name="media3_controls_seek_to_previous_description">上一首</string>
+    <string name="media3_controls_seek_to_next_description">下一首</string>
+    <string name="media3_controls_play_description">播放</string>
+    <string name="media3_controls_pause_description">暂停</string>
+    <string name="media3_controls_seek_back_description">快退</string>
+    <string name="media3_controls_seek_forward_description">快进</string>
+</resources>

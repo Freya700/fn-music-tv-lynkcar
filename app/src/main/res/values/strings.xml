@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">飞牛音乐-osn</string>
+    <string name="playback_channel_name">后台播放</string>
+
+    <!--
+      覆盖 Media3 默认的媒体通知按钮标题（原值：「跳转到上一项」「跳转到下一项」等，
+      小八桌面顶部媒体条会直接把这些标题当按钮文字渲染，字数过长导致与「播放」重叠）。
+      改成两三个字的短标题后即可正常排版，同时不影响无障碍语义。
+      注意：中文（zh-rCN）系统还会命中 Media3 自带的 values-zh-rCN 资源，
+      因此 values-zh-rCN/strings.xml 里也做了同样的覆盖，两处需保持一致。
+    -->
+    <string name="media3_controls_seek_to_previous_description">上一首</string>
+    <string name="media3_controls_play_description">播放</string>
+    <string name="media3_controls_pause_description">暂停</string>
+    <string name="media3_controls_seek_to_next_description">下一首</string>
+    <string name="media3_controls_seek_back_description">快退</string>
+    <string name="media3_controls_seek_forward_description">快进</string>
+</resources>
