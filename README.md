@@ -18,6 +18,25 @@
 - **缓存**：封面/资料缓存档位 + 真实音频缓存（Media3 `SimpleCache`，500 MB / 1 GB / 2 GB / 5 GB 可选，LRU 淘汰）。
 - **应用信息**：名称「飞牛音乐-osn」、粉色图标，设置页「关于」展示原作者与车机版信息；关闭上游自更新。
 
+## 界面预览
+
+> 以下为按当前版本实际布局绘制的 1024×640 界面预览图（2560×1600 @ 400dpi 车机横屏比例），实际显示效果以真机为准。
+
+| 首页 | 我的 |
+| --- | --- |
+| ![首页](docs/screenshots/01-home.png) | ![我的](docs/screenshots/02-my.png) |
+
+| 最近播放 | 播放器 · CD 模式 |
+| --- | --- |
+| ![最近播放](docs/screenshots/03-recent.png) | ![播放器 CD 模式](docs/screenshots/04-player-cd.png) |
+
+| 播放器 · 大海报模式 | 设置 |
+| --- | --- |
+| ![播放器大海报模式](docs/screenshots/05-player-poster.png) | ![设置](docs/screenshots/06-settings.png) |
+
+<p align="center"><strong>设置 · 关于（原版作者 / 领克车机版双栏署名）</strong></p>
+<p align="center"><img src="docs/screenshots/07-about.png" alt="设置 · 关于"></p>
+
 ## 下载安装
 
 前往本仓库 [Releases](https://github.com/Freya700/fn-music-tv-lynkcar/releases) 下载小八桌面兼容包 `fn-music-tv-lynkcar-1.1.2-xiaoba-fnmusic.apk`。安装前请先卸载官方飞牛音乐；兼容包使用独立包名 `com.trim.music`，登录态与原版不共享。
@@ -75,25 +94,6 @@
 - **歌词显示**：默认在线匹配高置信度的原文与译文，命中结果会缓存；匹配不到或在线源异常时自动使用飞牛歌词，也可在设置中关闭在线匹配。
 - **灵活连接 NAS**：支持 HTTP、HTTPS、FNID 自动选路、访问码验证、断网恢复和多服务器、多账号登录历史。
 - **本地缓存**：缓存封面与音乐库资料，可设置图片缓存上限并手动清理。
-
-## 界面预览
-
-| 首页 | 我的音乐 |
-| --- | --- |
-| ![首页](docs/images/hub.png) | ![我的音乐](docs/images/me.png) |
-
-| 歌手歌曲 | 歌手歌专辑 |
-| --- | --- |
-| ![歌手歌曲](docs/images/artist.png) | ![歌手专辑](docs/images/album.png) |
-
-| 播放控制 | CD 播放器 |
-| --- | --- |
-| ![播放控制](docs/images/full-screen-play-bar.png) | ![CD 播放器](docs/images/full-screen-cd.png) |
-
-<p align="center"><strong>大海报播放器</strong></p>
-<p align="center">
-  <img src="docs/images/full-screen-play.png" alt="大海报播放器">
-</p>
 
 ## 爱发电
 
