@@ -2,7 +2,10 @@
 
 基于 [QiaoKes/fn-music-tv](https://github.com/QiaoKes/fn-music-tv)（回声台）修改的飞牛音乐第三方客户端，面向 **2025 款领克 03（LYNK OS N，2560×1600）** 车机做了专门适配，也兼容小八桌面。
 
-> 本项目为第三方客户端，与飞牛官方无关；原版作者为 [Tag mig hånden](https://github.com/QiaoKes)，车机版修改由 [Freya700](https://github.com/Freya700) 维护。
+> 本项目为第三方客户端，与飞牛官方无关。
+>
+> - **原版项目（原作者）**：[QiaoKes/fn-music-tv](https://github.com/QiaoKes/fn-music-tv)（作者 Tag mig hånden），本仓库的全部基础代码来自该项目。
+> - **领克车机版修改**：由 Hydra（GitHub [Freya700](https://github.com/Freya700)）维护。
 
 ## 车机版主要改动
 
@@ -14,6 +17,10 @@
 - **首页**：随机漫游、收藏、最近播放、最近添加、歌单（全部歌单移到最后），最近播放来自 `play-history/list`。
 - **缓存**：封面/资料缓存档位 + 真实音频缓存（Media3 `SimpleCache`，500 MB / 1 GB / 2 GB / 5 GB 可选，LRU 淘汰）。
 - **应用信息**：名称「飞牛音乐-osn」、粉色图标，设置页「关于」展示原作者与车机版信息；关闭上游自更新。
+
+## 下载安装
+
+前往本仓库 [Releases](https://github.com/Freya700/fn-music-tv-lynkcar/releases) 下载小八桌面兼容包 `fn-music-tv-lynkcar-1.1.2-xiaoba-fnmusic.apk`。安装前请先卸载官方飞牛音乐；兼容包使用独立包名 `com.trim.music`，登录态与原版不共享。
 
 ## 构建车机版
 
@@ -28,6 +35,12 @@
 ```
 
 产物位于 `app/build/outputs/apk/sideload/debug/fn-music-tv-1.1.2-sideload-debug.apk`。
+
+## 原作者与致谢
+
+- 原作者仓库：[https://github.com/QiaoKes/fn-music-tv](https://github.com/QiaoKes/fn-music-tv)
+- 原作者：Tag mig hånden（[QiaoKes](https://github.com/QiaoKes)）
+- 本仓库是基于原版修改的领克 OSN 车机版，遵循原项目 GPL-3.0 协议并保留原作者署名；车机适配改动由 Hydra 完成。
 
 ## 许可
 

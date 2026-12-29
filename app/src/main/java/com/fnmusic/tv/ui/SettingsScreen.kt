@@ -516,7 +516,7 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
                     modifier = Modifier.weight(1f),
                     tag = "领克车机版",
                     accent = true,
-                    author = "Freya700",
+                    author = "Hydra",
                     github = "github.com/Freya700/fn-music-tv-lynkcar",
                 )
                 if (container.updateController.enabled) {
