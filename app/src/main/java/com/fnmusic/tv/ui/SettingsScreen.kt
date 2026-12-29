@@ -69,6 +69,7 @@ private val SettingsPanel = Color(0xFF151A19)
 private val SettingsControl = Color(0xFF292D31)
 private val SettingsDividerColor = Color(0xFF2A302F)
 private val SettingsBorderColor = Color(0xFF303735)
+private val BrandPink = Color(0xFFFF2F8E)
 
 @Composable
 internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
@@ -481,7 +482,7 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    Modifier.width(238.dp),
+                    Modifier.width(250.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -493,7 +494,7 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("飞牛音乐-osn", fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "领克 OSN 车机定制 · 飞牛音乐客户端",
+                            "领克 OSN 车机定制 · ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
                             color = FnColors.Muted,
                             fontSize = 10.sp,
                             lineHeight = 12.sp,
@@ -503,16 +504,21 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
                     }
                 }
                 AboutDivider()
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .padding(horizontal = 26.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AboutValue("版本", "${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）")
-                    AboutValue("作者", "Tag mig hånden")
-                    AboutValue("GitHub", "github.com/QiaoKes/fn-music-tv")
-                }
+                AboutAuthorBlock(
+                    modifier = Modifier.weight(1f),
+                    tag = "原版作者",
+                    accent = false,
+                    author = "Tag mig hånden",
+                    github = "github.com/QiaoKes/fn-music-tv",
+                )
+                AboutDivider()
+                AboutAuthorBlock(
+                    modifier = Modifier.weight(1f),
+                    tag = "领克车机版",
+                    accent = true,
+                    author = "Freya700",
+                    github = "github.com/Freya700/fn-music-tv-lynkcar",
+                )
                 if (container.updateController.enabled) {
                     AboutDivider()
                     Column(
@@ -571,15 +577,42 @@ private fun AboutDivider() {
 }
 
 @Composable
-private fun AboutValue(label: String, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = FnColors.Muted, fontSize = 12.sp, modifier = Modifier.width(63.dp))
+private fun AboutAuthorBlock(
+    modifier: Modifier,
+    tag: String,
+    accent: Boolean,
+    author: String,
+    github: String,
+) {
+    Column(
+        modifier.padding(horizontal = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(5.dp)
+                    .background(if (accent) BrandPink else Color(0xFF6F777B), CircleShape),
+            )
+            Text(tag, color = FnColors.Muted, fontSize = 10.sp, lineHeight = 13.sp)
+        }
         Text(
-            value,
-            modifier = Modifier.weight(1f),
-            fontSize = 13.sp,
-            lineHeight = 15.sp,
+            author,
+            modifier = Modifier.padding(top = 2.dp),
+            fontSize = 14.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            github,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            color = FnColors.Muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
