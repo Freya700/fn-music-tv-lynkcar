@@ -28,6 +28,7 @@ import com.fnmusic.tv.core.model.Page
 import com.fnmusic.tv.core.model.PlaybackTrack
 import com.fnmusic.tv.core.model.Playlist
 import com.fnmusic.tv.core.model.RoamWindow
+import com.fnmusic.tv.core.model.SearchResult
 import com.fnmusic.tv.core.model.SharedLibrary
 import com.fnmusic.tv.core.model.Track
 import com.fnmusic.tv.core.model.playback.QueueSource
@@ -44,6 +45,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -278,6 +282,32 @@ class MusicRepository internal constructor(
         page = page,
         fetch = { session.authenticated { it.allTracks(page) } },
     ) { it.toDomain() }.also(::observeFavoriteTracks)
+
+    /**
+     * 搜索窗口只搜索歌名与歌手：返回命中的歌手列表和歌曲列表。
+     * 歌曲先按关键词直接搜索，再按命中的歌手补充其歌曲；结果去重。
+     * 不再搜索专辑。辅助查询失败时不影响直接搜歌的返回。
+     */
+    suspend fun search(query: String): SearchResult {
+        val keyword = query.trim()
+        if (keyword.isEmpty()) return SearchResult()
+        val direct = session.authenticated { it.searchTracks(keyword, page = 1, size = 24) }.list
+            .map(TrackDto::toDomain)
+        val artists = runCatching {
+            session.authenticated { it.searchArtists(keyword, page = 1, size = 3) }.list
+        }.getOrDefault(emptyList()).map(ArtistDto::toDomain).distinctBy { it.guid.value }
+        val expanded = coroutineScope {
+            artists.take(3).map { artist ->
+                async {
+                    runCatching { artistTracks(artist.guid.value, 1).items }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+        }
+        return SearchResult(
+            artists = artists,
+            tracks = (direct + expanded).distinctBy { it.guid.value },
+        )
+    }
 
     suspend fun favoriteTracks(page: Int): Page<Track> {
         val namespace = session.cacheNamespace()

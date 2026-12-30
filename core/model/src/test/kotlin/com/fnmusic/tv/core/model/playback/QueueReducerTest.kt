@@ -51,18 +51,17 @@ class QueueReducerTest {
 
         assertEquals(
             listOf(
-                PlayMode.ListRepeat,
+                PlayMode.Sequence,
                 PlayMode.Shuffle,
                 PlayMode.SingleRepeat,
                 PlayMode.Sequence,
-                PlayMode.ListRepeat,
+                PlayMode.Shuffle,
             ),
             cycle,
         )
-        assertEquals(PlayModeMapping(RepeatBehavior.All, false), PlayMode.ListRepeat.mapping)
+        assertEquals(PlayModeMapping(RepeatBehavior.Off, false), PlayMode.Sequence.mapping)
         assertEquals(PlayModeMapping(RepeatBehavior.All, true), PlayMode.Shuffle.mapping)
         assertEquals(PlayModeMapping(RepeatBehavior.One, false), PlayMode.SingleRepeat.mapping)
-        assertEquals(PlayModeMapping(RepeatBehavior.Off, false), PlayMode.Sequence.mapping)
     }
 
     @Test fun `sliding queue appends atomically and remains bounded`() {

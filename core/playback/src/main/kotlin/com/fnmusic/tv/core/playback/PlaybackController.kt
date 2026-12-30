@@ -98,7 +98,7 @@ class PlaybackController(
     private var lastPresentationKey: PresentationKey? = null
     private var lastSnapshotAt = 0L
     private var queueKind = QueueKind.Normal
-    private var playMode = PlayMode.ListRepeat
+    private var playMode = PlayMode.Sequence
     private var shuffleOrderIds: List<String> = emptyList()
     private var pendingShuffle: PendingShuffleActivation? = null
     private var frozenQueueSnapshot: PlaybackSnapshot? = null
@@ -118,6 +118,9 @@ class PlaybackController(
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             forceNextPresentationProjection = forceNextPresentationProjection ||
                 shouldForcePresentationProjection(mediaItem != null, reason)
+            if (queueKind == QueueKind.Roam) {
+                roamIdOf(mediaItem)?.let { currentRoamId = it }
+            }
             controller?.let { player ->
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
                     autoAdvanceGate.reset()
@@ -154,8 +157,8 @@ class PlaybackController(
         PlaybackTransportBridge.register { direction ->
             scope.launch {
                 when (direction) {
-                    PlaybackTransportDirection.Previous -> advanceRoam(RoamDirection.Previous)
-                    PlaybackTransportDirection.Next -> advanceRoam(RoamDirection.Next)
+                    PlaybackTransportDirection.Previous -> previous()
+                    PlaybackTransportDirection.Next -> next()
                 }
             }
         }
@@ -246,7 +249,7 @@ class PlaybackController(
         val previousShuffleOrder = shuffleOrderIds
         val restoreShuffle = playMode == PlayMode.Shuffle
         if (restoreShuffle) {
-            playMode = PlayMode.ListRepeat
+            playMode = PlayMode.Sequence
             shuffleOrderIds = emptyList()
         }
         queueKind = QueueKind.Normal
@@ -285,7 +288,7 @@ class PlaybackController(
                 player = player,
                 order = retained + stableShuffle(added, snapshotRevision + 1L),
                 activationRevision = snapshotRevision + 1L,
-                fallbackMode = PlayMode.ListRepeat,
+                fallbackMode = PlayMode.Sequence,
                 persistOnAccept = true,
                 persistFallbackOnReject = false,
             )
@@ -306,7 +309,22 @@ class PlaybackController(
             var installedRoamId: String? = null
             try {
                 val initial = contentSource.startRoam() ?: throw AppException(AppError.Empty)
-                val resolved = resolveRoam(initial, RoamDirection.Next, expectedGeneration, currentCursor = null)
+                val batch = resolveRoamBatch(
+                    initial = initial,
+                    direction = RoamDirection.Next,
+                    ensureCurrent = {
+                        if (generation != expectedGeneration) {
+                            throw CancellationException("Playback session changed")
+                        }
+                    },
+                    prepare = { contentSource.prepare(it.track) },
+                    move = { direction, roamId ->
+                        when (direction) {
+                            RoamDirection.Next -> contentSource.nextRoam(roamId)
+                            RoamDirection.Previous -> contentSource.previousRoam(roamId)
+                        }
+                    },
+                )
                 if (generation != expectedGeneration) throw CancellationException("Playback session changed")
                 rollbackSnapshot = if (player.mediaItemCount > 0) {
                     captureSnapshot(player, revision = snapshotRevision, includeFrozen = false)
@@ -316,15 +334,15 @@ class PlaybackController(
                 frozenQueueSnapshot = rollbackSnapshot
                 beginStructuralTransition(cancelRoam = false)
                 installedGeneration = generation
-                installedRoamId = resolved.window.current.roamId
+                installedRoamId = batch.nodes[batch.startIndex].roamId
                 queueKind = QueueKind.Roam
                 queueSource = null
                 queueWindow = null
-                roamWindow = resolved.window
+                roamWindow = null
                 currentRoamId = installedRoamId
                 failedDirection = null
                 queueError = null
-                installRoamTrack(player, resolved.track, autoPlay = true)
+                installRoamBatch(player, batch, autoPlay = true)
                 PlaybackTransportBridge.setOwnership(PlaybackTransportOwnership.Roam)
                 structuralSnapshot(player)?.awaitCommitted()
                 updateRoamStatus(busy = false, error = null)
@@ -432,7 +450,7 @@ class PlaybackController(
                 player = player,
                 order = order,
                 activationRevision = snapshotRevision + 1L,
-                fallbackMode = PlayMode.ListRepeat,
+                fallbackMode = PlayMode.Sequence,
                 persistOnAccept = true,
                 persistFallbackOnReject = false,
             )
@@ -465,13 +483,28 @@ class PlaybackController(
     }
 
     fun next() {
-        if (queueKind == QueueKind.Roam) advanceRoam(RoamDirection.Next)
-        else controller?.seekToNextMediaItem()
+        if (queueKind == QueueKind.Roam) {
+            val player = controller ?: return
+            if (player.hasNextMediaItem()) {
+                player.seekTo(player.currentMediaItemIndex + 1, 0L)
+                player.play()
+            } else {
+                advanceRoam(RoamDirection.Next)
+            }
+        } else {
+            controller?.seekToNextMediaItem()
+        }
     }
 
     fun previous() {
         if (queueKind == QueueKind.Roam) {
-            advanceRoam(RoamDirection.Previous)
+            val player = controller ?: return
+            if (player.hasPreviousMediaItem()) {
+                player.seekTo(player.currentMediaItemIndex - 1, 0L)
+                player.play()
+            } else {
+                advanceRoam(RoamDirection.Previous)
+            }
             return
         }
         controller?.let { player ->
@@ -487,9 +520,13 @@ class PlaybackController(
 
     fun selectQueueItem(queueIndex: Int): PlaybackTransition? {
         val player = controller ?: return null
-        if (queueKind != QueueKind.Normal || queueIndex !in 0 until player.mediaItemCount) return null
+        if (queueKind != QueueKind.Normal && queueKind != QueueKind.Roam) return null
+        if (queueIndex !in 0 until player.mediaItemCount) return null
         player.seekTo(queueIndex, 0L)
         player.play()
+        if (queueKind == QueueKind.Roam) {
+            currentRoamId = roamIdOf(player.getMediaItemAt(queueIndex)) ?: currentRoamId
+        }
         return structuralSnapshot(player)
     }
 
@@ -515,7 +552,7 @@ class PlaybackController(
         }
         if (removal.nextCurrentIndex == null) {
             player.stop()
-            playMode = PlayMode.ListRepeat
+            playMode = PlayMode.Sequence
             shuffleOrderIds = emptyList()
             applyModeLocally(player, playMode)
             project(player)
@@ -621,7 +658,7 @@ class PlaybackController(
     }
 
     private fun fallBackFromShuffle(player: MediaController, mode: PlayMode, persist: Boolean) {
-        playMode = mode.takeUnless { it == PlayMode.Shuffle } ?: PlayMode.ListRepeat
+        playMode = mode.takeUnless { it == PlayMode.Shuffle } ?: PlayMode.Sequence
         shuffleOrderIds = emptyList()
         applyModeLocally(player, playMode)
         project(player)
@@ -635,6 +672,7 @@ class PlaybackController(
         if (index !in 0 until player.mediaItemCount || current.mediaId != track.guid.value) return
         val old = current.mediaMetadata
         val coverId = track.coverId ?: old.extras?.getString(COVER_ID_KEY)
+        val roamId = old.extras?.getString(ROAM_ID_KEY)
         val durationMs = track.durationMs ?: old.extras
             ?.takeIf { it.containsKey(DECLARED_DURATION_MS_KEY) }
             ?.getLong(DECLARED_DURATION_MS_KEY)
@@ -642,7 +680,14 @@ class PlaybackController(
             .setTitle(track.title.ifBlank { old.title })
             .setArtist(track.artistName ?: old.artist)
             .setAlbumTitle(track.albumName ?: old.albumTitle)
-            .setExtras(mediaExtras(track.audioFormat ?: old.extras?.getString(AUDIO_FORMAT_KEY), coverId, durationMs))
+            .setExtras(
+                mediaExtras(
+                    track.audioFormat ?: old.extras?.getString(AUDIO_FORMAT_KEY),
+                    coverId,
+                    durationMs,
+                    roamId,
+                ),
+            )
             .build()
         val oldKey = presentationKey(current)
         val updated = current.buildUpon().setMediaMetadata(updatedMetadata).build()
@@ -696,7 +741,7 @@ class PlaybackController(
         queueSource = null
         queueWindow = null
         queueKind = QueueKind.Normal
-        playMode = PlayMode.ListRepeat
+        playMode = PlayMode.Sequence
         shuffleOrderIds = emptyList()
         roamWindow = null
         currentRoamId = null
@@ -766,6 +811,9 @@ class PlaybackController(
     ) {
         queueWindow = queueWindow?.copy(currentIndex = player.currentMediaItemIndex.coerceAtLeast(0))
         val currentItem = player.currentMediaItem
+        if (queueKind == QueueKind.Roam) {
+            roamIdOf(currentItem)?.let { currentRoamId = it }
+        }
         val captured = captureNowPlayingFields(currentItem)
         val key = currentItem?.let(::presentationKey)
         if (key != null && (forcePresentation || key != lastPresentationKey)) {
@@ -941,7 +989,13 @@ class PlaybackController(
     private fun advanceRoam(direction: RoamDirection) {
         if (queueKind != QueueKind.Roam || roamJob?.isActive == true) return
         val player = controller ?: return
-        val roamId = currentRoamId ?: roamWindow?.current?.roamId ?: return
+        val anchor = when (direction) {
+            RoamDirection.Next -> lastRoamId(player)
+            RoamDirection.Previous -> firstRoamId(player)
+        } ?: currentRoamId ?: return
+        val excludedTrackIds = List(player.mediaItemCount.coerceAtMost(MAX_QUEUE_ITEMS)) { index ->
+            player.getMediaItemAt(index).mediaId
+        }.toSet()
         val expectedGeneration = generation
         failedRoamDirection = null
         roamError = null
@@ -950,35 +1004,62 @@ class PlaybackController(
             var rollbackSnapshot: PlaybackSnapshot? = null
             var installedRoamId: String? = null
             try {
-                val first = when (direction) {
-                    RoamDirection.Next -> contentSource.nextRoam(roamId)
-                    RoamDirection.Previous -> contentSource.previousRoam(roamId)
+                val initial = try {
+                    when (direction) {
+                        RoamDirection.Next -> contentSource.nextRoam(anchor)
+                        RoamDirection.Previous -> contentSource.previousRoam(anchor)
+                    }
+                } catch (cause: AppException) {
+                    if (cause.error == AppError.Empty) {
+                        if (direction == RoamDirection.Previous) {
+                            updateRoamStatus(busy = false, error = null)
+                            return@launch
+                        }
+                        contentSource.startRoam() ?: throw cause
+                    } else {
+                        throw cause
+                    }
                 }
-                val resolved = resolveRoam(first, direction, expectedGeneration, currentCursor = roamId)
-                if (generation != expectedGeneration || queueKind != QueueKind.Roam || currentRoamId != roamId) return@launch
+                val batch = resolveRoamBatch(
+                    initial = initial,
+                    direction = direction,
+                    excludedTrackIds = excludedTrackIds,
+                    ensureCurrent = {
+                        if (generation != expectedGeneration) {
+                            throw CancellationException("Playback session changed")
+                        }
+                    },
+                    prepare = { contentSource.prepare(it.track) },
+                    move = { requestedDirection, roamId ->
+                        when (requestedDirection) {
+                            RoamDirection.Next -> contentSource.nextRoam(roamId)
+                            RoamDirection.Previous -> contentSource.previousRoam(roamId)
+                        }
+                    },
+                )
+                if (generation != expectedGeneration || queueKind != QueueKind.Roam) return@launch
+                when (direction) {
+                    RoamDirection.Next -> if (player.hasNextMediaItem()) return@launch
+                    RoamDirection.Previous -> if (player.hasPreviousMediaItem()) return@launch
+                }
                 rollbackSnapshot = captureSnapshot(player, revision = snapshotRevision)
-                installedRoamId = resolved.window.current.roamId
-                roamWindow = resolved.window
+                installedRoamId = batch.nodes[batch.startIndex].roamId
+                queueKind = QueueKind.Roam
+                queueSource = null
+                queueWindow = null
+                roamWindow = null
                 currentRoamId = installedRoamId
-                installRoamTrack(player, resolved.track, autoPlay = true)
+                installRoamBatch(player, batch, autoPlay = true)
                 structuralSnapshot(player)?.awaitCommitted()
                 autoAdvanceGate.reset()
                 updateRoamStatus(busy = false, error = null)
             } catch (cause: CancellationException) {
-                if (
-                    generation == expectedGeneration &&
-                    queueKind == QueueKind.Roam &&
-                    currentRoamId == installedRoamId
-                ) {
+                if (queueKind == QueueKind.Roam && currentRoamId == installedRoamId) {
                     restoreAfterFailedRoamMutation(player, rollbackSnapshot)
                 }
                 throw cause
             } catch (cause: Throwable) {
-                if (
-                    generation == expectedGeneration &&
-                    queueKind == QueueKind.Roam &&
-                    currentRoamId == installedRoamId
-                ) {
+                if (queueKind == QueueKind.Roam && currentRoamId == installedRoamId) {
                     restoreAfterFailedRoamMutation(player, rollbackSnapshot)
                 }
                 failedRoamDirection = direction
@@ -996,27 +1077,6 @@ class PlaybackController(
         request.start()
     }
 
-    private suspend fun resolveRoam(
-        initial: RoamWindow,
-        direction: RoamDirection,
-        expectedGeneration: Long,
-        currentCursor: String?,
-    ): ResolvedRoam = resolvePlayableRoam(
-        initial = initial,
-        direction = direction,
-        currentCursor = currentCursor,
-        ensureCurrent = {
-            if (generation != expectedGeneration) throw CancellationException("Playback session changed")
-        },
-        prepare = { window -> contentSource.prepare(window.current.track) },
-        move = { requestedDirection, roamId ->
-            when (requestedDirection) {
-                RoamDirection.Next -> contentSource.nextRoam(roamId)
-                RoamDirection.Previous -> contentSource.previousRoam(roamId)
-            }
-        },
-    )
-
     private fun installRoamTrack(player: MediaController, track: PlaybackTrack, autoPlay: Boolean) {
         player.setMediaItem(mediaItem(track))
         player.repeatMode = Player.REPEAT_MODE_OFF
@@ -1026,12 +1086,45 @@ class PlaybackController(
         project(player)
     }
 
+    private fun installRoamBatch(player: MediaController, batch: RoamBatch, autoPlay: Boolean) {
+        require(batch.nodes.size == batch.tracks.size)
+        require(batch.startIndex in batch.nodes.indices)
+        val items = batch.nodes.mapIndexed { index, node ->
+            mediaItem(batch.tracks[index], node.roamId)
+        }
+        player.setMediaItems(items, batch.startIndex, 0L)
+        player.repeatMode = Player.REPEAT_MODE_OFF
+        player.shuffleModeEnabled = false
+        player.prepare()
+        if (autoPlay) player.play() else player.pause()
+        project(player)
+    }
+
+    private fun firstRoamId(player: Player): String? {
+        val count = player.mediaItemCount.coerceAtMost(MAX_QUEUE_ITEMS)
+        for (index in 0 until count) {
+            roamIdOf(player.getMediaItemAt(index))?.let { return it }
+        }
+        return null
+    }
+
+    private fun lastRoamId(player: Player): String? {
+        val count = player.mediaItemCount.coerceAtMost(MAX_QUEUE_ITEMS)
+        for (index in count - 1 downTo 0) {
+            roamIdOf(player.getMediaItemAt(index))?.let { return it }
+        }
+        return null
+    }
+
+    private fun roamIdOf(item: MediaItem?): String? =
+        item?.mediaMetadata?.extras?.getString(ROAM_ID_KEY)
+
     private fun restoreAfterFailedRoamMutation(player: MediaController, snapshot: PlaybackSnapshot?) {
         if (snapshot == null || snapshot.items.isEmpty()) {
             player.stop()
             player.clearMediaItems()
             queueKind = QueueKind.Normal
-            playMode = PlayMode.ListRepeat
+            playMode = PlayMode.Sequence
             shuffleOrderIds = emptyList()
             queueSource = null
             queueWindow = null
@@ -1052,7 +1145,7 @@ class PlaybackController(
                 player = player,
                 order = order,
                 activationRevision = snapshotRevision,
-                fallbackMode = PlayMode.ListRepeat,
+                fallbackMode = PlayMode.Sequence,
                 persistOnAccept = false,
                 persistFallbackOnReject = true,
             )
@@ -1078,7 +1171,7 @@ class PlaybackController(
         queueSource = null
         queueWindow = null
         queueKind = QueueKind.Normal
-        playMode = PlayMode.ListRepeat
+        playMode = PlayMode.Sequence
         shuffleOrderIds = emptyList()
         roamWindow = null
         currentRoamId = null
@@ -1118,7 +1211,7 @@ class PlaybackController(
         }
     }
 
-    private fun mediaItem(playback: PlaybackTrack): MediaItem = MediaItem.Builder()
+    private fun mediaItem(playback: PlaybackTrack, roamId: String? = null): MediaItem = MediaItem.Builder()
         .setMediaId(playback.track.guid.value)
         .setUri(playback.streamUrl)
         .setMediaMetadata(
@@ -1127,7 +1220,14 @@ class PlaybackController(
                 .setArtist(playback.track.artistName)
                 .setAlbumTitle(playback.track.albumName)
                 .setArtworkUri(playback.artworkUrl?.let(Uri::parse))
-                .setExtras(mediaExtras(playback.track.audioFormat, playback.track.coverId, playback.track.durationMs))
+                .setExtras(
+                    mediaExtras(
+                        playback.track.audioFormat,
+                        playback.track.coverId,
+                        playback.track.durationMs,
+                        roamId,
+                    ),
+                )
                 .build(),
         )
         .build()
@@ -1159,7 +1259,7 @@ class PlaybackController(
         val retained = shuffleOrderIds.filter(canonical::contains)
         val added = canonical.filterNot(retained::contains)
         val order = retained + stableShuffle(added, snapshotRevision + 2L)
-        playMode = PlayMode.ListRepeat
+        playMode = PlayMode.Sequence
         shuffleOrderIds = emptyList()
         applyModeLocally(player, playMode)
         val transition = structuralSnapshot(player)
@@ -1167,7 +1267,7 @@ class PlaybackController(
             player = player,
             order = order,
             activationRevision = snapshotRevision + 1L,
-            fallbackMode = PlayMode.ListRepeat,
+            fallbackMode = PlayMode.Sequence,
             persistOnAccept = true,
             persistFallbackOnReject = false,
         )
@@ -1251,7 +1351,7 @@ class PlaybackController(
         queueWindow = snapshot.window
         queueKind = snapshot.kind
         val restoreShuffle = snapshot.kind == QueueKind.Normal && snapshot.mode == PlayMode.Shuffle
-        playMode = if (restoreShuffle) PlayMode.ListRepeat else snapshot.mode
+        playMode = if (restoreShuffle) PlayMode.Sequence else snapshot.mode
         shuffleOrderIds = if (restoreShuffle) emptyList() else snapshot.shuffleOrder
         roamWindow = snapshot.roamWindow
         currentRoamId = snapshot.currentRoamId
@@ -1264,7 +1364,7 @@ class PlaybackController(
                 player = player,
                 order = snapshot.shuffleOrder,
                 activationRevision = snapshot.revision,
-                fallbackMode = PlayMode.ListRepeat,
+                fallbackMode = PlayMode.Sequence,
                 persistOnAccept = false,
                 persistFallbackOnReject = true,
             )
@@ -1272,10 +1372,16 @@ class PlaybackController(
         return snapshot.shuffleOrder.takeIf { restoreShuffle }
     }
 
-    private fun mediaExtras(audioFormat: String?, coverId: String?, durationMs: Long?): Bundle = Bundle().apply {
+    private fun mediaExtras(
+        audioFormat: String?,
+        coverId: String?,
+        durationMs: Long?,
+        roamId: String? = null,
+    ): Bundle = Bundle().apply {
         audioFormat?.takeIf(String::isNotBlank)?.let { putString(AUDIO_FORMAT_KEY, it) }
         coverId?.takeIf(String::isNotBlank)?.let { putString(COVER_ID_KEY, it) }
         durationMs?.takeIf { it > 0L }?.let { putLong(DECLARED_DURATION_MS_KEY, it) }
+        roamId?.takeIf(String::isNotBlank)?.let { putString(ROAM_ID_KEY, it) }
     }
 
 
@@ -1330,3 +1436,4 @@ class PlaybackController(
 const val AUDIO_FORMAT_KEY = "com.fnmusic.tv.AUDIO_FORMAT"
 const val COVER_ID_KEY = "com.fnmusic.tv.COVER_ID"
 const val DECLARED_DURATION_MS_KEY = "com.fnmusic.tv.DECLARED_DURATION_MS"
+const val ROAM_ID_KEY = "com.fnmusic.tv.ROAM_ID"

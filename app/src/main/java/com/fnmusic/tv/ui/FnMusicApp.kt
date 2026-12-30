@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -85,6 +86,7 @@ import com.fnmusic.tv.core.data.server.ServerUrlNormalizer
 import com.fnmusic.tv.core.data.server.ServerUrlResult
 import com.fnmusic.tv.core.model.AppError
 import com.fnmusic.tv.core.model.AppException
+import com.fnmusic.tv.core.model.preferences.ThemeMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -93,7 +95,13 @@ internal fun FnMusicApp(container: AppUiDependencies, onExitApplication: () -> U
     val session by container.sessionRepository.state.collectAsStateWithLifecycle()
     val playback by container.playbackController.state.collectAsStateWithLifecycle()
     val updateState by container.updateController.state.collectAsStateWithLifecycle()
-    FnMusicTheme {
+    val preferences by container.appPreferences.state.collectAsStateWithLifecycle()
+    val darkTheme = when (preferences.themeMode) {
+        ThemeMode.System -> isSystemInDarkTheme()
+        ThemeMode.Light -> false
+        ThemeMode.Dark -> true
+    }
+    FnMusicTheme(darkTheme) {
         Box(Modifier.fillMaxSize().background(FnColors.Background)) {
             when (val current = session) {
                 SessionState.Loading -> BrandLoading()
@@ -186,7 +194,7 @@ private fun BrandLoading() {
                 contentDescription = null,
                 modifier = Modifier.size(54.dp),
             )
-            Text("回声台", color = FnColors.Text, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+            Text("飞牛音乐-OSN", color = FnColors.Text, fontSize = 44.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(12.dp))
         Text("正在载入", color = FnColors.Muted, fontSize = 24.sp)
@@ -789,7 +797,7 @@ private fun TvTextField(
                     }
                 }
                 .background(FnColors.Surface, RoundedCornerShape(6.dp))
-                .border(if (focused) 3.dp else 1.dp, if (focused) FnColors.Coral else Color(0xFF454A50), RoundedCornerShape(6.dp)),
+                .border(if (focused) 3.dp else 1.dp, if (focused) FnColors.Coral else FnColors.BorderStrong, RoundedCornerShape(6.dp)),
             readOnly = !editing,
             textStyle = TextStyle(color = FnColors.Text, fontSize = 22.sp),
             cursorBrush = SolidColor(FnColors.Coral),
@@ -829,7 +837,7 @@ private fun LoginCheckbox(
             .background(FnColors.Surface, RoundedCornerShape(6.dp))
             .border(
                 if (focused) 3.dp else 1.dp,
-                if (focused) FnColors.Coral else Color(0xFF454A50),
+                if (focused) FnColors.Coral else FnColors.BorderStrong,
                 RoundedCornerShape(6.dp),
             )
             .focusable()
@@ -845,11 +853,11 @@ private fun LoginCheckbox(
     ) {
         Box(
             Modifier.size(28.dp)
-                .background(if (selected) FnColors.Warning else Color.Transparent, RoundedCornerShape(3.dp))
-                .border(2.dp, if (selected) FnColors.Warning else FnColors.Muted, RoundedCornerShape(3.dp)),
+                .background(if (selected) FnColors.CheckFill else Color.Transparent, RoundedCornerShape(3.dp))
+                .border(2.dp, if (selected) FnColors.CheckFill else FnColors.Muted, RoundedCornerShape(3.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            if (selected) Text("✓", color = Color(0xFF17201E), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            if (selected) Text("✓", color = FnColors.CheckMark, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         }
         Text(label, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
@@ -874,16 +882,16 @@ private fun LoginActionButton(
             }
             .background(
                 when {
-                    !enabled -> Color(0xFF292A2F)
-                    focused -> Color(0xFF4A464F)
+                    !enabled -> FnColors.ControlStrong
+                    focused -> FnColors.FocusFill
                     selected -> FnColors.FocusFill
-                    else -> Color(0xFF414047)
+                    else -> FnColors.Control
                 },
                 shape,
             )
             .border(
                 width = if (focused) 3.dp else 1.dp,
-                color = if (focused) FnColors.Coral else Color(0xFF454A50),
+                color = if (focused) FnColors.Coral else FnColors.BorderStrong,
                 shape = shape,
             )
             .onPreviewKeyEvent { event ->

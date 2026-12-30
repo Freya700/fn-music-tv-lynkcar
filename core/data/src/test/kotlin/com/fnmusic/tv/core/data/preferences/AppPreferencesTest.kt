@@ -6,6 +6,7 @@ import com.fnmusic.tv.core.data.local.AppDatabase
 import com.fnmusic.tv.core.data.local.LocalStore
 import com.fnmusic.tv.core.model.PlayerStyle
 import com.fnmusic.tv.core.model.preferences.CacheBudget
+import com.fnmusic.tv.core.model.preferences.ThemeMode
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,5 +69,15 @@ class AppPreferencesTest {
             context.getSharedPreferences("app_preferences", Context.MODE_PRIVATE)
                 .getBoolean("online_lyrics_matching", true),
         )
+    }
+
+    @Test fun `theme mode persists globally and survives account binding`() = runBlocking {
+        val preferences = AppPreferences(context, localStore)
+        assertEquals(ThemeMode.System, preferences.state.value.themeMode)
+
+        preferences.setThemeMode(ThemeMode.Light)
+        preferences.bindNamespace("server:user")
+
+        assertEquals(ThemeMode.Light, preferences.state.value.themeMode)
     }
 }

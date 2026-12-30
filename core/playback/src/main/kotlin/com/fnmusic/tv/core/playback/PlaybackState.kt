@@ -27,7 +27,7 @@ data class PlaybackUiState(
     val loadedPlayableCount: Int = 0,
     val queueKind: QueueKind = QueueKind.Normal,
     val queueItems: List<PlaybackQueueItem> = emptyList(),
-    val playMode: PlayMode = PlayMode.ListRepeat,
+    val playMode: PlayMode = PlayMode.Sequence,
     val canPrevious: Boolean = false,
     val canNext: Boolean = false,
     val presentationRevision: Long = 0,

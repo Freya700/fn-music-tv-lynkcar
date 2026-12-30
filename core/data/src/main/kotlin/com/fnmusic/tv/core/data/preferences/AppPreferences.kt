@@ -5,6 +5,7 @@ import com.fnmusic.tv.core.data.local.LocalStore
 import com.fnmusic.tv.core.model.PlayerStyle
 import com.fnmusic.tv.core.model.preferences.AppPreferencesState
 import com.fnmusic.tv.core.model.preferences.CacheBudget
+import com.fnmusic.tv.core.model.preferences.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,20 +25,28 @@ class AppPreferences(context: Context, private val localStore: LocalStore) {
         namespace = value
         val account = localStore.account(value)
         val migratedNamespace = store.getString(MIGRATED_NAMESPACE, null)
+        val storedThemeMode = read().themeMode
         val initial = when {
             account != null -> AppPreferencesState(
                 playerStyle = account.playerStyle?.let { runCatching { PlayerStyle.valueOf(it) }.getOrNull() } ?: PlayerStyle.Poster,
                 cacheBudget = account.cacheBudget?.let { runCatching { CacheBudget.valueOf(it) }.getOrNull() } ?: CacheBudget.Default,
                 onlineLyricsMatchingEnabled = account.onlineLyricsMatchingEnabled,
+                themeMode = storedThemeMode,
             )
-            migratedNamespace == null -> read().also { store.edit().putString(MIGRATED_NAMESPACE, value).apply() }
-            else -> AppPreferencesState()
+            migratedNamespace == null -> read().also {
+                store.edit()
+                    .putString(MIGRATED_NAMESPACE, value)
+                    .putString(THEME_MODE, storedThemeMode.name)
+                    .apply()
+            }
+            else -> AppPreferencesState(themeMode = storedThemeMode)
         }
         _state.value = initial
         store.edit()
             .putString(PLAYER_STYLE, initial.playerStyle.name)
             .putString(CACHE_BUDGET, initial.cacheBudget.name)
             .putBoolean(ONLINE_LYRICS_MATCHING, initial.onlineLyricsMatchingEnabled)
+            .putString(THEME_MODE, initial.themeMode.name)
             .apply()
         localStore.saveSettings(
             value,
@@ -65,6 +74,11 @@ class AppPreferences(context: Context, private val localStore: LocalStore) {
         persist()
     }
 
+    fun setThemeMode(mode: ThemeMode) {
+        store.edit().putString(THEME_MODE, mode.name).apply()
+        _state.value = _state.value.copy(themeMode = mode)
+    }
+
     private fun persist() {
         val currentNamespace = namespace ?: return
         val current = _state.value
@@ -84,12 +98,15 @@ class AppPreferences(context: Context, private val localStore: LocalStore) {
         cacheBudget = store.getString(CACHE_BUDGET, null)?.let { runCatching { CacheBudget.valueOf(it) }.getOrNull() }
             ?: CacheBudget.Default,
         onlineLyricsMatchingEnabled = store.getBoolean(ONLINE_LYRICS_MATCHING, true),
+        themeMode = store.getString(THEME_MODE, null)?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+            ?: ThemeMode.System,
     )
 
     private companion object {
         const val PLAYER_STYLE = "player_style"
         const val CACHE_BUDGET = "cache_budget"
         const val ONLINE_LYRICS_MATCHING = "online_lyrics_matching"
+        const val THEME_MODE = "theme_mode"
         const val MIGRATED_NAMESPACE = "room_migrated_namespace"
     }
 }

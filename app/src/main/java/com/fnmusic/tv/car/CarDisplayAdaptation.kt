@@ -28,9 +28,16 @@ object CarDisplayAdaptation {
     private const val FALLBACK_DENSITY = 400
 
     fun apply(context: Context): Context {
-        // 只在车机 / Android TV / 大屏设备覆盖密度；普通手机保持系统密度，
-        // 避免把 1080px 手机屏当成 1280dp 车机屏排版导致布局异常。
-        if (!isLargeScreenOrTv(context)) return context
+        val mode = CarAppSettings.densityMode(context)
+        val requiresLargeScreenCheck = mode != CarAppSettings.DENSITY_SYSTEM &&
+            mode != CarAppSettings.DENSITY_240 &&
+            mode != CarAppSettings.DENSITY_320 &&
+            mode != CarAppSettings.DENSITY_400
+        if (requiresLargeScreenCheck &&
+            !shouldApplyDensity(mode, isLargeScreenOrTv(context))
+        ) {
+            return context
+        }
         val target = targetDensityDpi(context) ?: return context
         val current = context.resources.configuration.densityDpi
         if (current == target) return context
@@ -42,12 +49,37 @@ object CarDisplayAdaptation {
 
     private fun isLargeScreenOrTv(context: Context): Boolean {
         val config = context.resources.configuration
-        val isTv = (config.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
-            Configuration.UI_MODE_TYPE_TELEVISION
-        if (isTv) return true
-        // 车机即使把 density 误报为 160dpi，物理像素 2560x1600 也会让
-        // smallestScreenWidthDp 远大于 600dp；普通手机通常小于 600dp。
-        return config.smallestScreenWidthDp >= 600
+        val uiModeType = config.uiMode and Configuration.UI_MODE_TYPE_MASK
+        val isCarOrTv = uiModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            uiModeType == Configuration.UI_MODE_TYPE_CAR
+        val (widthPx, heightPx) = windowBoundsPx(context)
+        return isLargeDisplay(
+            widthPx = widthPx,
+            heightPx = heightPx,
+            isCarOrTv = isCarOrTv,
+            smallestWidthDp = config.smallestScreenWidthDp,
+        )
+    }
+
+    internal fun isLargeDisplay(
+        widthPx: Int,
+        heightPx: Int,
+        isCarOrTv: Boolean,
+        smallestWidthDp: Int,
+    ): Boolean {
+        if (isCarOrTv) return true
+        // 2560x1600 车机即使系统密度不是 400，也不能被 dp 阈值挡在自动适配之外。
+        if (widthPx >= LARGE_SCREEN_WIDTH_PX && heightPx >= LARGE_SCREEN_HEIGHT_PX) return true
+        return smallestWidthDp >= 600
+    }
+
+    internal fun shouldApplyDensity(mode: Int, isLargeScreen: Boolean): Boolean = when (mode) {
+        CarAppSettings.DENSITY_SYSTEM -> false
+        CarAppSettings.DENSITY_240,
+        CarAppSettings.DENSITY_320,
+        CarAppSettings.DENSITY_400,
+        -> true
+        else -> isLargeScreen
     }
 
     fun targetDensityDpi(context: Context): Int? = when (CarAppSettings.densityMode(context)) {
@@ -59,17 +91,7 @@ object CarDisplayAdaptation {
     }
 
     fun autoDensityDpi(context: Context): Int {
-        val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            ?: return FALLBACK_DENSITY
-        val (widthPx, heightPx) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = windowManager.currentWindowMetrics.bounds
-            bounds.width() to bounds.height()
-        } else {
-            val metrics = DisplayMetrics()
-            @Suppress("DEPRECATION")
-            windowManager.defaultDisplay.getRealMetrics(metrics)
-            metrics.widthPixels to metrics.heightPixels
-        }
+        val (widthPx, heightPx) = windowBoundsPx(context)
         if (widthPx <= 0 || heightPx <= 0) return FALLBACK_DENSITY
         // 2025 款领克 03（2560x1600）等大屏车机：自动档固定 400 dpi
         if (widthPx >= LARGE_SCREEN_WIDTH_PX && heightPx >= LARGE_SCREEN_HEIGHT_PX) {
@@ -82,13 +104,37 @@ object CarDisplayAdaptation {
         return (scale * 160f).toInt().coerceIn(MIN_DENSITY, MAX_DENSITY)
     }
 
-    fun densitySummary(context: Context): String {
-        val system = context.resources.configuration.densityDpi
-        val target = targetDensityDpi(context)
-        return if (target == null) {
-            "跟随系统（$system dpi）"
+    private fun windowBoundsPx(context: Context): Pair<Int, Int> {
+        val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            ?: return 0 to 0
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = runCatching { windowManager.currentWindowMetrics.bounds }.getOrNull()
+            if (bounds != null) {
+                bounds.width() to bounds.height()
+            } else {
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                windowManager.defaultDisplay.getRealMetrics(metrics)
+                metrics.widthPixels to metrics.heightPixels
+            }
         } else {
-            "$target dpi（系统 $system dpi）"
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(metrics)
+            metrics.widthPixels to metrics.heightPixels
         }
+    }
+
+    fun densitySummary(context: Context): String {
+        val config = context.resources.configuration
+        val actual = config.densityDpi
+        val system = (context.applicationContext ?: context).resources.configuration.densityDpi
+        val (widthPx, _) = windowBoundsPx(context)
+        val widthDp = if (widthPx > 0 && actual > 0) {
+            (widthPx * 160f / actual).toInt()
+        } else {
+            config.screenWidthDp
+        }
+        return "当前实际 $actual dpi / 窗口宽 ${widthDp}dp（系统 $system dpi）"
     }
 }

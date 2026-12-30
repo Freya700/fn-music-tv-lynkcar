@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -91,6 +92,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
@@ -99,8 +101,10 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import androidx.tv.material3.Button as TvMaterialButton
@@ -132,6 +136,7 @@ import com.fnmusic.tv.core.model.playback.MAX_ACTIVE_QUEUE_ITEMS
 import com.fnmusic.tv.core.model.playback.QueuePageItem
 import com.fnmusic.tv.core.model.playback.QueuePageSegment
 import com.fnmusic.tv.core.model.playback.boundedQueueWindow
+import com.fnmusic.tv.core.model.playback.next
 import com.fnmusic.tv.core.playback.PlaybackUiState
 import com.fnmusic.tv.core.playback.PlaybackProgressState
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
@@ -242,6 +247,7 @@ internal fun ImmersivePlayer(
     playback: PlaybackUiState,
     visualContinuity: PlayerVisualContinuity,
     onExitRoam: () -> Unit,
+    onBack: () -> Unit,
 ) {
     val preferences by container.appPreferences.state.collectAsStateWithLifecycle()
     val nowPlayingPresentation by container.nowPlayingPresenter.state.collectAsStateWithLifecycle()
@@ -306,7 +312,11 @@ internal fun ImmersivePlayer(
     )
     val artworkBitmap = artwork?.bitmap
     val ambienceColor = artwork?.ambienceColor ?: fallbackAmbienceColor()
-    val posterPanelColor = artwork?.posterSurfaceColor ?: posterSurfaceColor(ambienceColor)
+    val posterPanelColor = if (FnColors.isDark) {
+        artwork?.posterSurfaceColor ?: posterSurfaceColor(ambienceColor)
+    } else {
+        androidx.compose.ui.graphics.lerp(FnColors.PlayerBackdropStart, ambienceColor, 0.16f)
+    }
     val previousEnabled = playback.canPrevious && !playback.roamBusy
     val nextEnabled = playback.canNext && !playback.roamBusy
     val statusRetryAvailable = playerStatus(
@@ -332,6 +342,7 @@ internal fun ImmersivePlayer(
         }
     }
     LaunchedEffect(roaming) {
+        queueVisible = false
         if (!roaming && controlsVisible) playFocus.requestFocus()
     }
     LaunchedEffect(queueVisible, playback.queueItems.isEmpty()) {
@@ -404,7 +415,7 @@ internal fun ImmersivePlayer(
             statusRetryReturnFocus = progressFocus,
             onStatusInteraction = ::revealControls,
         )
-        if (controlsVisible && !queueVisible) {
+        if (controlsVisible && (!queueVisible || roaming)) {
             PlaybackProgressValues(playbackProgress) { positionMs, durationMs ->
                 PlayerControlOverlay(
                     positionMs = positionMs,
@@ -451,7 +462,15 @@ internal fun ImmersivePlayer(
                                 }
                         }
                     },
-                    onCyclePlayMode = { container.playbackController.cyclePlayMode() },
+                    onCyclePlayMode = {
+                        val nextMode = playback.playMode.next()
+                        container.playbackController.cyclePlayMode()
+                        Toast.makeText(
+                            context,
+                            "已切换为${playModeLabel(nextMode)}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
                     onOpenQueue = {
                         if (playback.queueItems.isEmpty()) {
                             Toast.makeText(context, "当前播放列表为空", Toast.LENGTH_SHORT).show()
@@ -459,8 +478,18 @@ internal fun ImmersivePlayer(
                             queueVisible = true
                         }
                     },
+                    roamPlaylistVisible = queueVisible,
+                    onToggleRoamPlaylist = {
+                        if (queueVisible) {
+                            queueVisible = false
+                        } else if (playback.queueItems.isEmpty()) {
+                            Toast.makeText(context, "当前播放列表为空", Toast.LENGTH_SHORT).show()
+                        } else {
+                            queueVisible = true
+                        }
+                    },
                     onExitRoam = onExitRoam,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f),
                 )
             }
         }
@@ -474,7 +503,23 @@ internal fun ImmersivePlayer(
                 onSelect = container.playbackController::selectQueueItem,
                 onRemove = container.playbackController::removeQueueItem,
                 onInteraction = ::revealControls,
+                removalEnabled = !roaming,
+                bottomInset = if (roaming) 124.dp else 0.dp,
             )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 40.dp, top = 24.dp)
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(FnColors.Surface.copy(alpha = 0.86f))
+                .border(0.75.dp, FnColors.BorderStrong, CircleShape)
+                .clickable(role = Role.Button, onClick = onBack)
+                .semantics { contentDescription = "返回" },
+            contentAlignment = Alignment.Center,
+        ) {
+            BackChevron(Modifier.size(24.dp), tint = FnColors.Text)
         }
     }
 }
@@ -553,24 +598,44 @@ private fun PlayerBackdrop(targetColor: Color, modifier: Modifier = Modifier) {
     }
     val animatedColor = androidx.compose.ui.graphics.lerp(fromColor, toColor, progress.value)
     Canvas(modifier) {
-        val centerColor = androidx.compose.ui.graphics.lerp(animatedColor, FnColors.Background, 0.58f)
-        val rightColor = androidx.compose.ui.graphics.lerp(animatedColor, FnColors.Background, 0.65f)
-        drawRect(
-            brush = Brush.horizontalGradient(
-                0f to animatedColor,
-                0.52f to centerColor,
-                1f to rightColor,
-            ),
-        )
-        drawRect(Color.Black.copy(alpha = 0.25f))
-        drawRect(Color.White.copy(alpha = 0.025f))
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)),
-                startY = size.height * 0.55f,
-                endY = size.height,
-            ),
-        )
+        if (FnColors.isDark) {
+            val centerColor = androidx.compose.ui.graphics.lerp(animatedColor, FnColors.Background, 0.58f)
+            val rightColor = androidx.compose.ui.graphics.lerp(animatedColor, FnColors.Background, 0.65f)
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to animatedColor,
+                    0.52f to centerColor,
+                    1f to rightColor,
+                ),
+            )
+            drawRect(Color.Black.copy(alpha = 0.25f))
+            drawRect(Color.White.copy(alpha = 0.025f))
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)),
+                    startY = size.height * 0.55f,
+                    endY = size.height,
+                ),
+            )
+        } else {
+            val leftColor = androidx.compose.ui.graphics.lerp(FnColors.PlayerBackdropStart, animatedColor, 0.18f)
+            val centerColor = androidx.compose.ui.graphics.lerp(FnColors.PlayerBackdropEnd, animatedColor, 0.08f)
+            val rightColor = androidx.compose.ui.graphics.lerp(FnColors.PlayerBackdropEnd, animatedColor, 0.03f)
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to leftColor,
+                    0.52f to centerColor,
+                    1f to rightColor,
+                ),
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, FnColors.Background.copy(alpha = 0.38f)),
+                    startY = size.height * 0.55f,
+                    endY = size.height,
+                ),
+            )
+        }
     }
 }
 
@@ -587,12 +652,25 @@ private fun PlayerPosterBackdrop(targetColor: Color, modifier: Modifier = Modifi
     }
     val animatedColor = androidx.compose.ui.graphics.lerp(fromColor, toColor, progress.value)
     Canvas(modifier) {
-        drawRect(
-            brush = Brush.horizontalGradient(
-                0f to animatedColor,
-                1f to androidx.compose.ui.graphics.lerp(animatedColor, FnColors.Background, 0.05f),
-            ),
-        )
+        if (FnColors.isDark) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to animatedColor,
+                    1f to androidx.compose.ui.graphics.lerp(animatedColor, FnColors.Background, 0.05f),
+                ),
+            )
+        } else {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to androidx.compose.ui.graphics.lerp(
+                        FnColors.PlayerBackdropStart,
+                        animatedColor,
+                        0.16f,
+                    ),
+                    1f to FnColors.PlayerBackdropEnd,
+                ),
+            )
+        }
     }
 }
 
@@ -878,7 +956,7 @@ internal fun PlayerStatusRetryButton(
 
 @Composable
 private fun AudioFormatBadge(audioFormat: String, poster: Boolean) {
-    val color = FnColors.Text.copy(alpha = 0.72f)
+    val color = FnColors.TextSecondary
     Box(
         Modifier.border(1.dp, color, RoundedCornerShape(2.dp))
             .padding(horizontal = if (poster) 5.dp else 6.dp, vertical = 2.dp),
@@ -990,21 +1068,21 @@ private fun DiscArtwork(
             } else {
                 PlayerArtworkPlaceholder(placeholder, placeholderAccent, Modifier.size(labelSize), CircleShape)
             }
-            Box(Modifier.size(14.dp).background(Color(0xFFCDD4D0), CircleShape))
+            Box(Modifier.size(14.dp).background(FnColors.PlayerArmPivot, CircleShape))
         }
         Canvas(Modifier.fillMaxSize()) {
             val pivot = androidx.compose.ui.geometry.Offset(this.size.width * 0.68f, this.size.height * 0.12f)
             val elbow = androidx.compose.ui.geometry.Offset(this.size.width * 0.72f, this.size.height * 0.35f)
             val needle = androidx.compose.ui.geometry.Offset(this.size.width * 0.82f, this.size.height * 0.46f)
-            drawCircle(Color(0xFF252B2A), 15.dp.toPx(), pivot)
-            drawCircle(Color(0xFFE5E8E3), 9.dp.toPx(), pivot)
+            drawCircle(FnColors.PlayerArmLine, 15.dp.toPx(), pivot)
+            drawCircle(FnColors.PlayerArmPivot, 9.dp.toPx(), pivot)
             val arm = Path().apply {
                 moveTo(pivot.x, pivot.y)
                 lineTo(elbow.x, elbow.y)
                 lineTo(needle.x, needle.y)
             }
-            drawPath(arm, Color(0xFFD9DDD8), style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round))
-            drawLine(Color(0xFF8CA39E), needle, needle + androidx.compose.ui.geometry.Offset(12.dp.toPx(), 7.dp.toPx()), 7.dp.toPx(), StrokeCap.Round)
+            drawPath(arm, FnColors.PlayerArmLine, style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round))
+            drawLine(FnColors.PlayerArmTip, needle, needle + androidx.compose.ui.geometry.Offset(12.dp.toPx(), 7.dp.toPx()), 7.dp.toPx(), StrokeCap.Round)
         }
     }
 }
@@ -1086,17 +1164,17 @@ internal fun TvLyrics(
             )
             loading -> Text(
                 "歌词加载中",
-                color = FnColors.Text.copy(alpha = 0.4f),
+                color = FnColors.Muted,
                 fontSize = if (poster) 20.sp else 26.sp,
             )
             failed -> Text(
                 "歌词暂时无法加载",
-                color = FnColors.Text.copy(alpha = 0.4f),
+                color = FnColors.Muted,
                 fontSize = if (poster) 20.sp else 26.sp,
             )
             else -> Text(
                 "纯音乐或暂无歌词",
-                color = FnColors.Text.copy(alpha = 0.4f),
+                color = FnColors.Muted,
                 fontSize = if (poster) 20.sp else 26.sp,
             )
         }
@@ -1163,6 +1241,10 @@ internal fun PlaybackQueueOverlay(
     onSelect: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onInteraction: () -> Unit,
+    title: String = "当前播放",
+    selectionEnabled: Boolean = true,
+    removalEnabled: Boolean = true,
+    bottomInset: Dp = 0.dp,
 ) {
     val listState = rememberLazyListState()
     var focusedRowKey by remember { mutableStateOf<String?>(null) }
@@ -1182,19 +1264,22 @@ internal fun PlaybackQueueOverlay(
             previouslyFocusedKey = focusedRowKey,
         )
     }
-    LaunchedEffect(requesterKeys, relocationKey) {
+    LaunchedEffect(requesterKeys, relocationKey, selectionEnabled) {
+        if (!selectionEnabled) return@LaunchedEffect
         val targetIndex = relocationKey?.let(requesterKeys::indexOf) ?: -1
         if (targetIndex >= 0) {
             listState.scrollToItem(targetIndex)
             requestedFocusKey = relocationKey
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.34f))) {
+    Box(Modifier.fillMaxSize().background(FnColors.Scrim)) {
         Column(
             Modifier.fillMaxHeight().fillMaxWidth(0.43f).align(Alignment.CenterEnd)
-                .background(Color(0xF3121717)).padding(horizontal = 24.dp, vertical = 28.dp),
+                .background(FnColors.Surface)
+                .padding(bottom = bottomInset)
+                .padding(horizontal = 24.dp, vertical = 28.dp),
         ) {
-            Text("当前播放 ($loadedCount)", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Text("$title ($loadedCount)", fontSize = 25.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(18.dp))
             LazyColumn(
                 state = listState,
@@ -1218,10 +1303,11 @@ internal fun PlaybackQueueOverlay(
                                 onInteraction()
                                 onSelect(item.queueIndex)
                             },
+                            enabled = selectionEnabled,
                             modifier = Modifier.weight(1f).fillMaxHeight()
                                 .focusProperties {
                                     left = FocusRequester.Cancel
-                                    right = deleteRequester
+                                    right = if (removalEnabled) deleteRequester else FocusRequester.Cancel
                                 }
                                 .focusRequester(requester)
                                 .onFocusChanged {
@@ -1238,23 +1324,25 @@ internal fun PlaybackQueueOverlay(
                             shape = ButtonDefaults.shape(rowShape, rowShape, rowShape, rowShape, rowShape),
                             scale = ButtonDefaults.scale(focusedScale = 1f),
                             colors = ButtonDefaults.colors(
-                                containerColor = if (item.isCurrent) Color.White.copy(alpha = 0.055f) else Color.Transparent,
+                                containerColor = if (item.isCurrent) FnColors.Control else Color.Transparent,
                                 contentColor = FnColors.Text,
-                                focusedContainerColor = Color.White.copy(alpha = 0.075f),
+                                focusedContainerColor = FnColors.FocusFill,
                                 focusedContentColor = FnColors.Text,
-                                pressedContainerColor = Color.White.copy(alpha = 0.10f),
+                                pressedContainerColor = FnColors.FocusFill,
                                 pressedContentColor = FnColors.Text,
+                                disabledContainerColor = if (item.isCurrent) FnColors.Control else Color.Transparent,
+                                disabledContentColor = FnColors.Text,
                             ),
                             border = ButtonDefaults.border(
                                 border = Border(
                                     BorderStroke(
                                         1.dp,
-                                        if (item.isCurrent) Color.White.copy(alpha = 0.30f) else Color.Transparent,
+                                        if (item.isCurrent) FnColors.BorderStrong else Color.Transparent,
                                     ),
                                     shape = rowShape,
                                 ),
-                                focusedBorder = Border(BorderStroke(1.25.dp, Color.White.copy(alpha = 0.86f)), shape = rowShape),
-                                pressedBorder = Border(BorderStroke(1.25.dp, Color.White.copy(alpha = 0.72f)), shape = rowShape),
+                                focusedBorder = Border(BorderStroke(1.25.dp, FnColors.Coral), shape = rowShape),
+                                pressedBorder = Border(BorderStroke(1.25.dp, FnColors.Coral), shape = rowShape),
                             ),
                             contentPadding = PaddingValues(0.dp),
                         ) {
@@ -1301,42 +1389,48 @@ internal fun PlaybackQueueOverlay(
                             }
                             }
                         }
-                        Button(
-                            onClick = {
-                                onInteraction()
-                                focusedRowKey = rowKey
-                                onRemove(item.queueIndex)
-                            },
-                            modifier = Modifier.size(40.dp)
-                                .focusProperties {
-                                    left = requester
-                                    right = FocusRequester.Cancel
-                                }
-                                .focusRequester(deleteRequester)
-                                .onFocusChanged {
-                                    if (it.isFocused) {
-                                        focusedRowKey = rowKey
-                                        onInteraction()
+                        if (removalEnabled) {
+                            Button(
+                                onClick = {
+                                    onInteraction()
+                                    focusedRowKey = rowKey
+                                    onRemove(item.queueIndex)
+                                },
+                                modifier = Modifier.size(40.dp)
+                                    .focusProperties {
+                                        left = requester
+                                        right = FocusRequester.Cancel
                                     }
-                                }
-                                .semantics { contentDescription = "从播放队列删除 ${item.title}" },
-                            shape = ButtonDefaults.shape(rowShape, rowShape, rowShape, rowShape, rowShape),
-                            scale = ButtonDefaults.scale(focusedScale = 1f),
-                            colors = ButtonDefaults.colors(
-                                containerColor = Color.Transparent,
-                                contentColor = FnColors.Muted.copy(alpha = 0.82f),
-                                focusedContainerColor = Color.White.copy(alpha = 0.10f),
-                                focusedContentColor = FnColors.Coral,
-                                pressedContainerColor = Color.White.copy(alpha = 0.14f),
-                                pressedContentColor = FnColors.Coral,
-                            ),
-                            border = ButtonDefaults.border(
-                                focusedBorder = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.34f)), shape = rowShape),
-                                pressedBorder = Border(BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)), shape = rowShape),
-                            ),
-                            contentPadding = PaddingValues(0.dp),
-                        ) {
-                            QueueDeleteIcon()
+                                    .focusRequester(deleteRequester)
+                                    .onFocusChanged {
+                                        if (it.isFocused) {
+                                            focusedRowKey = rowKey
+                                            onInteraction()
+                                        }
+                                    }
+                                    .semantics { contentDescription = "从播放队列删除 ${item.title}" },
+                                shape = ButtonDefaults.shape(rowShape, rowShape, rowShape, rowShape, rowShape),
+                                scale = ButtonDefaults.scale(focusedScale = 1f),
+                                colors = ButtonDefaults.colors(
+                                    containerColor = Color.Transparent,
+                                    contentColor = FnColors.Muted.copy(alpha = 0.82f),
+                                    focusedContainerColor = FnColors.FocusFill,
+                                    focusedContentColor = FnColors.Coral,
+                                    pressedContainerColor = FnColors.FocusFill,
+                                    pressedContentColor = FnColors.Coral,
+                                ),
+                                border = ButtonDefaults.border(
+                                    focusedBorder = Border(BorderStroke(1.dp, FnColors.Coral), shape = rowShape),
+                                    pressedBorder = Border(BorderStroke(1.dp, FnColors.Coral), shape = rowShape),
+                                ),
+                                contentPadding = PaddingValues(0.dp),
+                            ) {
+                                QueueDeleteIcon()
+                            }
+                        } else {
+                            // 漫游列表保持只读；仍保留与普通列表相同的操作列宽度，
+                            // 使当前行高亮、文字和行操作区与普通列表对齐。
+                            Spacer(Modifier.size(40.dp))
                         }
                     }
                 }
@@ -1418,20 +1512,29 @@ internal fun PlayerControlOverlay(
     onToggleFavorite: () -> Unit,
     onCyclePlayMode: () -> Unit,
     onOpenQueue: () -> Unit,
+    roamPlaylistVisible: Boolean,
+    onToggleRoamPlaylist: () -> Unit,
     onExitRoam: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var progressFocused by remember { mutableStateOf(false) }
     val fraction = playerProgressFraction(positionMs, durationMs)
+    val overlayGradient = if (FnColors.isDark) {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.38f to Color(0x2B090D0C),
+            1f to Color(0xA3090D0C),
+        )
+    } else {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.38f to FnColors.Background.copy(alpha = 0.12f),
+            1f to FnColors.Background.copy(alpha = 0.65f),
+        )
+    }
     Column(
         modifier.fillMaxWidth().height(124.dp)
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.38f to Color(0x2B090D0C),
-                    1f to Color(0xA3090D0C),
-                ),
-            )
+            .background(overlayGradient)
             .padding(start = 47.dp, top = 8.dp, end = 47.dp, bottom = 8.dp),
     ) {
         Canvas(
@@ -1485,23 +1588,23 @@ internal fun PlayerControlOverlay(
         ) {
             val centerY = size.height / 2f
             val playedX = size.width * fraction
-            drawLine(Color.White.copy(alpha = 0.28f), androidx.compose.ui.geometry.Offset(0f, centerY), androidx.compose.ui.geometry.Offset(size.width, centerY), 2.dp.toPx(), StrokeCap.Round)
+            drawLine(FnColors.PlayerProgressTrack, androidx.compose.ui.geometry.Offset(0f, centerY), androidx.compose.ui.geometry.Offset(size.width, centerY), 2.dp.toPx(), StrokeCap.Round)
             drawLine(FnColors.Coral, androidx.compose.ui.geometry.Offset(0f, centerY), androidx.compose.ui.geometry.Offset(playedX, centerY), 2.dp.toPx(), StrokeCap.Round)
             if (progressFocused) drawCircle(FnColors.Coral.copy(alpha = 0.24f), 8.dp.toPx(), androidx.compose.ui.geometry.Offset(playedX, centerY))
-            drawCircle(Color.White, if (progressFocused) 5.dp.toPx() else 3.5.dp.toPx(), androidx.compose.ui.geometry.Offset(playedX, centerY))
+            drawCircle(FnColors.PlayerProgressThumb, if (progressFocused) 5.dp.toPx() else 3.5.dp.toPx(), androidx.compose.ui.geometry.Offset(playedX, centerY))
         }
         Row(
             Modifier.fillMaxWidth().height(12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            Text(formatDuration(positionMs), color = Color.White.copy(alpha = 0.72f), fontSize = 9.sp, lineHeight = 10.sp)
-            Text(formatDuration(durationMs), color = Color.White.copy(alpha = 0.72f), fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1)
+            Text(formatDuration(positionMs), color = FnColors.TextSecondary, fontSize = 9.sp, lineHeight = 10.sp)
+            Text(formatDuration(durationMs), color = FnColors.TextSecondary, fontSize = 9.sp, lineHeight = 10.sp, maxLines = 1)
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             Row(
                 Modifier.align(Alignment.CenterStart),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PlayerSideActionButton(
@@ -1509,11 +1612,7 @@ internal fun PlayerControlOverlay(
                     description = if (favorite) "取消收藏当前歌曲" else "收藏当前歌曲",
                     focusRequester = favoriteFocus,
                     upFocus = progressFocus,
-                    rightFocus = when {
-                        !roaming -> modeFocus
-                        previousEnabled -> previousFocus
-                        else -> playFocus
-                    },
+                    rightFocus = if (roaming) exitRoamFocus else if (previousEnabled) previousFocus else playFocus,
                     selected = favorite,
                     onFocus = onInteraction,
                     onClick = {
@@ -1521,19 +1620,17 @@ internal fun PlayerControlOverlay(
                         if (favoriteEnabled) onToggleFavorite()
                     },
                 )
-                if (!roaming) {
+                if (roaming) {
                     PlayerSideActionButton(
-                        glyph = playModeGlyph(playMode),
-                        description = "播放模式：${playModeLabel(playMode)}",
-                        focusRequester = modeFocus,
+                        label = "退出漫游",
+                        description = "退出漫游",
+                        focusRequester = exitRoamFocus,
                         upFocus = progressFocus,
                         leftFocus = favoriteFocus,
                         rightFocus = if (previousEnabled) previousFocus else playFocus,
+                        emphasized = true,
                         onFocus = onInteraction,
-                        onClick = {
-                            onInteraction()
-                            onCyclePlayMode()
-                        },
+                        onClick = onExitRoam,
                     )
                 }
             }
@@ -1548,7 +1645,7 @@ internal fun PlayerControlOverlay(
                     enabled = previousEnabled,
                     focusRequester = previousFocus,
                     upFocus = progressFocus,
-                    leftFocus = if (roaming) favoriteFocus else modeFocus,
+                    leftFocus = if (roaming) exitRoamFocus else favoriteFocus,
                     rightFocus = playFocus,
                     onFocus = onInteraction,
                     onClick = onPrevious,
@@ -1560,13 +1657,13 @@ internal fun PlayerControlOverlay(
                     upFocus = progressFocus,
                     leftFocus = when {
                         previousEnabled -> previousFocus
-                        roaming -> favoriteFocus
-                        else -> modeFocus
+                        roaming -> exitRoamFocus
+                        else -> favoriteFocus
                     },
                     rightFocus = when {
                         nextEnabled -> nextFocus
-                        roaming -> exitRoamFocus
-                        else -> queueFocus
+                        roaming -> queueFocus
+                        else -> modeFocus
                     },
                     emphasized = true,
                     onFocus = onInteraction,
@@ -1579,26 +1676,53 @@ internal fun PlayerControlOverlay(
                     focusRequester = nextFocus,
                     upFocus = progressFocus,
                     leftFocus = playFocus,
-                    rightFocus = if (roaming) exitRoamFocus else queueFocus,
+                    rightFocus = if (roaming) queueFocus else modeFocus,
                     onFocus = onInteraction,
                     onClick = onNext,
                 )
             }
-            PlayerSideActionButton(
-                label = "退出漫游".takeIf { roaming },
-                glyph = PlayerSideActionGlyph.Queue.takeUnless { roaming },
-                description = if (roaming) "退出漫游" else "播放队列，共 $queueCount 首",
-                focusRequester = if (roaming) exitRoamFocus else queueFocus,
-                upFocus = progressFocus,
-                leftFocus = if (nextEnabled) nextFocus else playFocus,
-                onFocus = onInteraction,
-                onClick = {
-                    onInteraction()
-                    if (roaming) onExitRoam() else onOpenQueue()
-                },
-                emphasized = roaming,
+            Row(
                 modifier = Modifier.align(Alignment.CenterEnd),
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!roaming) {
+                    PlayerSideActionButton(
+                        glyph = playModeGlyph(playMode),
+                        description = "播放模式：${playModeLabel(playMode)}",
+                        focusRequester = modeFocus,
+                        upFocus = progressFocus,
+                        leftFocus = if (nextEnabled) nextFocus else playFocus,
+                        rightFocus = queueFocus,
+                        onFocus = onInteraction,
+                        onClick = {
+                            onInteraction()
+                            onCyclePlayMode()
+                        },
+                    )
+                }
+                PlayerSideActionButton(
+                    glyph = PlayerSideActionGlyph.Queue,
+                    description = if (roaming) {
+                        if (roamPlaylistVisible) "隐藏播放列表" else "显示播放列表"
+                    } else {
+                        "播放队列，共 $queueCount 首"
+                    },
+                    focusRequester = queueFocus,
+                    upFocus = progressFocus,
+                    leftFocus = when {
+                        roaming && nextEnabled -> nextFocus
+                        roaming -> playFocus
+                        else -> modeFocus
+                    },
+                    emphasized = roaming && roamPlaylistVisible,
+                    onFocus = onInteraction,
+                    onClick = {
+                        onInteraction()
+                        if (roaming) onToggleRoamPlaylist() else onOpenQueue()
+                    },
+                )
+            }
         }
     }
 }
@@ -1644,16 +1768,16 @@ private fun PlayerSideActionButton(
                 },
             scale = ButtonDefaults.scale(focusedScale = 1.1f),
             colors = ButtonDefaults.colors(
-                containerColor = if (emphasized) Color(0x66382A27) else Color.Transparent,
+                containerColor = if (emphasized) FnColors.FocusFill else Color.Transparent,
                 contentColor = when {
-                    selected -> Color(0xFFFF3B4D)
-                    emphasized -> Color(0xFFF0D9D1)
+                    selected -> FnColors.AccentText
+                    emphasized -> FnColors.AccentText
                     else -> FnColors.Text
                 },
-                focusedContainerColor = if (selected) Color(0xFFF8F3EE) else FnColors.Coral,
-                focusedContentColor = if (selected) Color(0xFFFF3B4D) else FnColors.Background,
-                pressedContainerColor = if (selected) Color(0xFFEDE7E2) else FnColors.Coral,
-                pressedContentColor = if (selected) Color(0xFFFF3B4D) else FnColors.Background,
+                focusedContainerColor = if (selected) FnColors.FocusFill else FnColors.Coral,
+                focusedContentColor = if (selected) FnColors.AccentText else FnColors.OnAccent,
+                pressedContainerColor = if (selected) FnColors.FocusFill else FnColors.Coral,
+                pressedContentColor = if (selected) FnColors.AccentText else FnColors.OnAccent,
             ),
             contentPadding = PaddingValues(0.dp),
         ) {
@@ -1701,7 +1825,6 @@ private enum class PlayerSideActionGlyph {
 }
 
 private fun playModeGlyph(mode: PlayMode): PlayerSideActionGlyph = when (mode) {
-    PlayMode.ListRepeat -> PlayerSideActionGlyph.RepeatAll
     PlayMode.Shuffle -> PlayerSideActionGlyph.Shuffle
     PlayMode.SingleRepeat -> PlayerSideActionGlyph.RepeatOne
     PlayMode.Sequence -> PlayerSideActionGlyph.Sequence
@@ -1787,7 +1910,6 @@ private fun PlayerSideActionIcon(glyph: PlayerSideActionGlyph) {
 }
 
 internal fun playModeLabel(mode: PlayMode): String = when (mode) {
-    PlayMode.ListRepeat -> "列表循环"
     PlayMode.Shuffle -> "随机播放"
     PlayMode.SingleRepeat -> "单曲循环"
     PlayMode.Sequence -> "顺序播放"
@@ -1851,9 +1973,9 @@ private fun PlayerTransportButton(
                 containerColor = if (emphasized) FnColors.Text else Color.Transparent,
                 contentColor = if (emphasized) FnColors.Background else FnColors.Text,
                 focusedContainerColor = FnColors.Coral,
-                focusedContentColor = FnColors.Background,
+                focusedContentColor = FnColors.OnAccent,
                 pressedContainerColor = FnColors.Coral,
-                pressedContentColor = FnColors.Background,
+                pressedContentColor = FnColors.OnAccent,
                 disabledContainerColor = Color.Transparent,
                 disabledContentColor = FnColors.Muted.copy(alpha = 0.45f),
             ),

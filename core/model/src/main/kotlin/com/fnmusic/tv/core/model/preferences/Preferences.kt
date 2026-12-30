@@ -8,10 +8,17 @@ enum class CacheBudget(val megabytes: Int) {
     val artworkBytes: Long get() = megabytes * 1024L * 1024L
 }
 
+enum class ThemeMode {
+    System,
+    Light,
+    Dark,
+}
+
 data class AppPreferencesState(
     val playerStyle: PlayerStyle = PlayerStyle.Poster,
     val cacheBudget: CacheBudget = CacheBudget.Default,
     val onlineLyricsMatchingEnabled: Boolean = true,
+    val themeMode: ThemeMode = ThemeMode.System,
 )
 
 data class CacheUsage(

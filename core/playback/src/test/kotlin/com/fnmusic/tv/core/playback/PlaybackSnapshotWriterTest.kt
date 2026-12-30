@@ -286,7 +286,7 @@ class PlaybackSnapshotWriterTest {
         source = null,
         window = null,
         kind = QueueKind.Normal,
-        mode = PlayMode.ListRepeat,
+        mode = PlayMode.Sequence,
         shuffleOrder = emptyList(),
         roamWindow = null,
         currentRoamId = null,

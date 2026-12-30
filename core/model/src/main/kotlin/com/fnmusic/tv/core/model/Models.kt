@@ -33,6 +33,11 @@ data class Artist(
     val albumCount: Int? = null,
 )
 
+data class SearchResult(
+    val artists: List<Artist> = emptyList(),
+    val tracks: List<Track> = emptyList(),
+)
+
 data class Album(
     val guid: CollectionGuid,
     val name: String,

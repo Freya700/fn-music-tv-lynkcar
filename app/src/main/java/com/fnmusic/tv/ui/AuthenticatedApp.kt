@@ -106,6 +106,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import androidx.tv.material3.Button as TvMaterialButton
@@ -170,6 +171,12 @@ internal fun AuthenticatedApp(
     var stack by remember(session.user.guid) { mutableStateOf(listOf<LibraryRoute>(LibraryRoute.Home)) }
     var lastHomeBackAt by remember(session.user.guid) { mutableStateOf(0L) }
     val route = stack.last()
+    var searchOpen by rememberSaveable(session.user.guid) { mutableStateOf(false) }
+    val showBottomBar = searchOpen || (
+        route != LibraryRoute.Home &&
+            route != LibraryRoute.Settings &&
+            route !is LibraryRoute.Player
+        )
     val context = LocalContext.current
     val stateHolder = rememberSaveableStateHolder()
     val retainedScope = rememberCoroutineScope()
@@ -183,6 +190,7 @@ internal fun AuthenticatedApp(
     val back: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) }
     LaunchedEffect(route) {
         container.updateController.setAutomaticPromptAllowed(route !is LibraryRoute.Player)
+        if (route !is LibraryRoute.Home) searchOpen = false
     }
     DisposableEffect(container.updateController) {
         onDispose { container.updateController.setAutomaticPromptAllowed(true) }
@@ -196,6 +204,7 @@ internal fun AuthenticatedApp(
     }
     BackHandler {
         when {
+            searchOpen -> searchOpen = false
             stack.size > 1 -> stack = stack.dropLast(1)
             route == LibraryRoute.My -> root(LibraryRoute.Home)
             route == LibraryRoute.Home -> {
@@ -216,6 +225,12 @@ internal fun AuthenticatedApp(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(bottom = if (showBottomBar) 96.dp else 0.dp),
+        ) {
     stateHolder.SaveableStateProvider(route.storageKey()) {
         CompositionLocalProvider(
             LocalAuthenticatedDependencies provides container,
@@ -232,6 +247,7 @@ internal fun AuthenticatedApp(
             onRecentPlayed = { open(LibraryRoute.RecentPlayed) },
             onRecentlyAdded = { open(LibraryRoute.AllTracks) },
             onPlayer = { open(LibraryRoute.Player(null)) },
+            onSearch = { searchOpen = true },
         )
         LibraryRoute.My -> BrowseMy(
             container,
@@ -277,7 +293,7 @@ internal fun AuthenticatedApp(
                 onBack = back,
             ),
             primaryAction = TrackCollectionPrimaryAction.StartRoam {
-                open(LibraryRoute.Player(null))
+                // 开始漫游后停留在当前页面；播放页只通过首页胶囊或底部栏进入。
             },
         )
         LibraryRoute.Favorites -> {
@@ -348,9 +364,41 @@ internal fun AuthenticatedApp(
                     }
                 }
             },
+            onBack = back,
         )
                 LibraryRoute.Settings -> SettingsScreen(container)
             }
+        }
+    }
+        }
+        if (searchOpen) {
+            SearchOverlay(
+                container = container,
+                playback = playback,
+                onClose = { searchOpen = false },
+                onArtist = { artist ->
+                    searchOpen = false
+                    stack = listOf(
+                        LibraryRoute.My,
+                        LibraryRoute.ArtistDetail(artist),
+                    )
+                },
+            )
+        }
+        if (showBottomBar) {
+            NowPlayingBar(
+                container = container,
+                playback = playback,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(20f)
+                    .padding(horizontal = 64.dp)
+                    .padding(bottom = 14.dp),
+                onOpenPlayer = {
+                    searchOpen = false
+                    open(LibraryRoute.Player(null))
+                },
+            )
         }
     }
 }
@@ -367,29 +415,43 @@ private fun LibraryTopBar(
     homeTabFocus: FocusRequester,
     myTabFocus: FocusRequester,
     contentDownFocus: FocusRequester? = null,
+    searchFocus: FocusRequester? = null,
+    onSearch: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().height(70.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (playback.hasMedia) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onSearch != null && searchFocus != null) {
+                SearchEntryButton(
+                    onClick = onSearch,
+                    modifier = Modifier
+                        .focusProperties {
+                            right = nowPlayingFocus
+                            if (contentDownFocus != null) down = contentDownFocus
+                        }
+                        .focusRequester(searchFocus),
+                )
+            }
             NowPlayingPill(
                 playback = playback,
                 onClick = onPlayer,
                 modifier = modifier
                     .focusProperties {
+                        left = if (onSearch != null && searchFocus != null) searchFocus else FocusRequester.Cancel
                         right = homeTabFocus
                         if (contentDownFocus != null) down = contentDownFocus
                     }
                     .focusRequester(nowPlayingFocus),
             )
-        } else {
-            Spacer(Modifier)
         }
         SegmentedLibraryTabs(
             selectedHome = selectedHome,
-            playbackAvailable = playback.hasMedia,
             homeFocus = homeTabFocus,
             myFocus = myTabFocus,
             nowPlayingFocus = nowPlayingFocus,
@@ -403,7 +465,6 @@ private fun LibraryTopBar(
 @Composable
 private fun SegmentedLibraryTabs(
     selectedHome: Boolean,
-    playbackAvailable: Boolean,
     homeFocus: FocusRequester,
     myFocus: FocusRequester,
     nowPlayingFocus: FocusRequester,
@@ -415,8 +476,8 @@ private fun SegmentedLibraryTabs(
     Row(
         modifier = Modifier
             .size(width = 162.dp, height = 49.dp)
-            .background(Color(0xFF171B1D), containerShape)
-            .border(0.5.dp, Color.White.copy(alpha = 0.12f), containerShape)
+            .background(FnColors.TabContainer, containerShape)
+            .border(0.5.dp, FnColors.SegmentBorder, containerShape)
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -425,7 +486,7 @@ private fun SegmentedLibraryTabs(
             selected = selectedHome,
             modifier = Modifier
                 .focusProperties {
-                    left = if (playbackAvailable) nowPlayingFocus else FocusRequester.Cancel
+                    left = nowPlayingFocus
                     right = myFocus
                     if (contentDownFocus != null) down = contentDownFocus
                 }
@@ -464,11 +525,11 @@ private fun LibraryTab(
         scale = ButtonDefaults.scale(focusedScale = 1.025f),
         colors = ButtonDefaults.colors(
             containerColor = if (selected) FnColors.Coral else Color.Transparent,
-            contentColor = if (selected) FnColors.Background else Color(0xFFADB0B6),
-            focusedContainerColor = if (selected) Color(0xFFFF866D) else FnColors.FocusFill,
-            focusedContentColor = if (selected) FnColors.Background else FnColors.Text,
+            contentColor = if (selected) FnColors.OnAccent else FnColors.TabMuted,
+            focusedContainerColor = if (selected) FnColors.Coral else FnColors.FocusFill,
+            focusedContentColor = if (selected) FnColors.OnAccent else FnColors.Text,
             pressedContainerColor = FnColors.Coral,
-            pressedContentColor = FnColors.Background,
+            pressedContentColor = FnColors.OnAccent,
         ),
         border = ButtonDefaults.border(
             border = Border(BorderStroke(0.dp, Color.Transparent), shape = shape),
@@ -491,6 +552,7 @@ internal fun NowPlayingPill(
     onTitleTextLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val shape = CircleShape
+    val hasMedia = playback.hasMedia
     val coverId = playback.coverId
     val fontScale = LocalDensity.current.fontScale
     val pillHeight = (42f + (fontScale - 1f).coerceAtLeast(0f) * 28f).dp
@@ -498,26 +560,28 @@ internal fun NowPlayingPill(
         onClick = onClick,
         modifier = modifier
             .size(width = 186.dp, height = pillHeight)
-            .semantics { contentDescription = "当前播放：${playback.title}" },
+            .semantics {
+                contentDescription = if (hasMedia) "当前播放：${playback.title}" else "未在播放"
+            },
         shape = ButtonDefaults.shape(shape, shape, shape, shape, shape),
         scale = ButtonDefaults.scale(focusedScale = 1.04f),
         colors = ButtonDefaults.colors(
-            containerColor = Color(0xFF232827),
+            containerColor = FnColors.Capsule,
             contentColor = FnColors.Text,
-            focusedContainerColor = Color(0xFF343A38),
+            focusedContainerColor = FnColors.ControlStrong,
             focusedContentColor = FnColors.Text,
-            pressedContainerColor = Color(0xFF3B413F),
+            pressedContainerColor = FnColors.ControlStrong,
             pressedContentColor = FnColors.Text,
         ),
         border = ButtonDefaults.border(
-            border = Border(BorderStroke(0.5.dp, Color(0xFF454C49)), shape = shape),
+            border = Border(BorderStroke(0.5.dp, FnColors.CapsuleBorder), shape = shape),
             focusedBorder = Border(BorderStroke(1.5.dp, FnColors.Coral), shape = shape),
             pressedBorder = Border(BorderStroke(1.5.dp, FnColors.Coral), shape = shape),
         ),
         contentPadding = PaddingValues(start = 5.dp, top = 4.5.dp, end = 9.dp, bottom = 4.5.dp),
     ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            if (coverId != null) {
+            if (hasMedia && coverId != null) {
                 RemoteArtwork(
                     container = LocalAuthenticatedDependencies.current,
                     coverId = coverId,
@@ -528,16 +592,16 @@ internal fun NowPlayingPill(
                     placeholderContent = { NowPlayingArtworkFallback(playback.title) },
                 )
             } else {
-                NowPlayingArtworkFallback(playback.title)
+                NowPlayingArtworkFallback(if (hasMedia) playback.title else "♪")
             }
             Spacer(Modifier.width(7.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(3.5.dp).background(if (playback.isPlaying) FnColors.Coral else FnColors.Muted, CircleShape))
+                    Box(Modifier.size(3.5.dp).background(if (hasMedia && playback.isPlaying) FnColors.Coral else FnColors.Muted, CircleShape))
                     Spacer(Modifier.width(3.5.dp))
                     Text(
-                        if (playback.isPlaying) "正在播放" else "已暂停",
-                        color = Color(0xFFB7BBB7),
+                        nowPlayingStatusLabel(playback),
+                        color = FnColors.Muted,
                         fontSize = 9.sp,
                         lineHeight = 9.sp,
                         style = TextStyle(
@@ -549,7 +613,7 @@ internal fun NowPlayingPill(
                 Spacer(Modifier.height(1.5.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        playback.title.ifBlank { "正在播放" },
+                        if (hasMedia) playback.title.ifBlank { "正在播放" } else "选择歌曲开始播放",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         style = TextStyle(
@@ -560,11 +624,11 @@ internal fun NowPlayingPill(
                         onTextLayout = onTitleTextLayout,
                         modifier = Modifier.weight(1f),
                     )
-                    if (playback.artist.isNotBlank()) {
+                    if (hasMedia && playback.artist.isNotBlank()) {
                         Spacer(Modifier.width(4.5.dp))
                         Text(
                             playback.artist,
-                            color = Color(0xFFA7ABA7),
+                            color = FnColors.Muted,
                             fontSize = 9.sp,
                             lineHeight = 10.sp,
                             maxLines = 1,
@@ -575,7 +639,7 @@ internal fun NowPlayingPill(
                 }
             }
             Spacer(Modifier.width(5.dp))
-            Text("›", color = Color(0xFFC6C9C5), fontSize = 17.sp, lineHeight = 17.sp)
+            Text("›", color = FnColors.TextSecondary, fontSize = 17.sp, lineHeight = 17.sp)
         }
     }
 }
@@ -583,12 +647,12 @@ internal fun NowPlayingPill(
 @Composable
 private fun NowPlayingArtworkFallback(title: String) {
     Box(
-        Modifier.size(27.dp).background(Color(0xFF31413D), CircleShape),
+        Modifier.size(27.dp).background(FnColors.EmptyArt, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             title.trim().take(1).ifBlank { "音" }.uppercase(),
-            color = FnColors.Teal,
+            color = FnColors.EmptyArtIcon,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
         )
@@ -606,6 +670,7 @@ private fun BrowseHome(
     onRecentPlayed: () -> Unit,
     onRecentlyAdded: () -> Unit,
     onPlayer: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     val retainedStore = LocalLibraryRetainedState.current
     val playlistState = retainedStore.list<Playlist>("playlists")
@@ -641,6 +706,7 @@ private fun BrowseHome(
     var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var initialFocusRequested by remember { mutableStateOf(false) }
     val contentFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }
     val nowPlayingFocus = remember { FocusRequester() }
     val homeTabFocus = remember { FocusRequester() }
     val myTabFocus = remember { FocusRequester() }
@@ -701,7 +767,6 @@ private fun BrowseHome(
                 runCatching { transition.awaitCommitted() }
                     .onSuccess {
                         actionError = null
-                        onPlayer()
                     }
                     .onFailure { actionError = AppError.Unknown(it.message) }
             } finally {
@@ -771,6 +836,8 @@ private fun BrowseHome(
             nowPlayingFocus = nowPlayingFocus,
             homeTabFocus = homeTabFocus,
             myTabFocus = myTabFocus,
+            searchFocus = searchFocus,
+            onSearch = onSearch,
         )
         Spacer(Modifier.height(12.dp))
         Text("听点什么", fontSize = 34.sp, fontWeight = FontWeight.Bold)
@@ -799,7 +866,6 @@ private fun BrowseHome(
                         onClick = {
                             focusedKey = "roam"
                             if (playback.queueKind == QueueKind.Roam) {
-                                onPlayer()
                                 return@HomeFeatureCard
                             }
                             if (roamActionRunning || playback.roamBusy) return@HomeFeatureCard
@@ -808,7 +874,6 @@ private fun BrowseHome(
                                 try {
                                     if (container.playbackController.startRoam()) {
                                         actionError = null
-                                        onPlayer()
                                     } else {
                                         actionError = container.playbackController.state.value.roamError ?: AppError.Unknown()
                                     }
@@ -955,11 +1020,11 @@ private fun HomeFeatureCard(
 ) {
     val shape = RoundedCornerShape(8.dp)
     val background = when (kind) {
-        HomeArtworkKind.Roam -> Brush.horizontalGradient(listOf(Color(0xFF071D19), Color(0xFF102823)))
-        HomeArtworkKind.Favorites -> Brush.horizontalGradient(listOf(Color(0xFF1C1110), Color(0xFF2A1615)))
+        HomeArtworkKind.Roam -> Brush.horizontalGradient(listOf(FnColors.RoamStart, FnColors.RoamEnd))
+        HomeArtworkKind.Favorites -> Brush.horizontalGradient(listOf(FnColors.FavoriteStart, FnColors.FavoriteEnd))
         HomeArtworkKind.Collection,
         HomeArtworkKind.PlaylistGrid,
-        -> Brush.horizontalGradient(listOf(Color(0xFF17201E), Color(0xFF22302D)))
+        -> Brush.horizontalGradient(listOf(FnColors.Surface, FnColors.SurfaceRaised))
     }
     Button(
         onClick = onClick,
@@ -975,7 +1040,7 @@ private fun HomeFeatureCard(
             pressedContentColor = FnColors.Text,
         ),
         border = ButtonDefaults.border(
-            border = Border(BorderStroke(0.5.dp, Color.White.copy(alpha = 0.05f)), shape = shape),
+            border = Border(BorderStroke(0.5.dp, FnColors.Border), shape = shape),
             focusedBorder = Border(BorderStroke(1.5.dp, FnColors.Coral), shape = shape),
             pressedBorder = Border(BorderStroke(1.5.dp, FnColors.Coral), shape = shape),
         ),
@@ -983,17 +1048,19 @@ private fun HomeFeatureCard(
     ) {
         Box(Modifier.fillMaxSize().background(background)) {
             FeatureCoverDeck(kind, artwork, Modifier.fillMaxSize())
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to Color.Black.copy(alpha = 0.27f),
-                            0.38f to Color.Black.copy(alpha = 0.06f),
-                            1f to Color.Black.copy(alpha = 0.13f),
+            if (FnColors.isDark) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0f to Color.Black.copy(alpha = 0.27f),
+                                0.38f to Color.Black.copy(alpha = 0.06f),
+                                1f to Color.Black.copy(alpha = 0.13f),
+                            ),
                         ),
-                    ),
-            )
+                )
+            }
             FeatureGlyph(
                 kind = kind,
                 modifier = Modifier.align(Alignment.TopStart).padding(start = 20.dp, top = 18.dp).size(48.dp),
@@ -1033,7 +1100,7 @@ private fun FeatureCoverDeck(
                         shape = artworkShape
                         clip = true
                     }
-                    .border(0.5.dp, Color.White.copy(alpha = 0.22f), artworkShape),
+                    .border(0.5.dp, FnColors.BorderStrong.copy(alpha = 0.55f), artworkShape),
             ) {
                 val coverId = item.coverId
                 if (coverId != null) {
@@ -1049,7 +1116,7 @@ private fun FeatureCoverDeck(
                             Box(
                                 Modifier
                                     .fillMaxSize()
-                                    .background(Color(0xFF242927), artworkShape),
+                                    .background(FnColors.Surface, artworkShape),
                             )
                         },
                     )
@@ -1111,8 +1178,8 @@ private fun FeatureGlyph(kind: HomeArtworkKind, modifier: Modifier = Modifier) {
     val accent = if (kind == HomeArtworkKind.Roam) FnColors.Teal else FnColors.Coral
     Box(
         modifier
-            .background(Color(0xFF0E1314).copy(alpha = 0.92f), CircleShape)
-            .border(0.5.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+            .background(FnColors.FeatureIconBackground, CircleShape)
+            .border(0.5.dp, FnColors.FeatureIconBorder, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(25.dp)) {
@@ -1232,14 +1299,14 @@ private fun HomeSectionActionButton(
         scale = ButtonDefaults.scale(focusedScale = 1.03f),
         colors = ButtonDefaults.colors(
             containerColor = Color.Transparent,
-            contentColor = Color(0xFFB7BBBE),
+            contentColor = FnColors.TextSecondary,
             focusedContainerColor = FnColors.Coral.copy(alpha = 0.08f),
             focusedContentColor = FnColors.Coral,
             pressedContainerColor = FnColors.Coral.copy(alpha = 0.13f),
             pressedContentColor = FnColors.Coral,
         ),
         border = ButtonDefaults.border(
-            border = Border(BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)), shape = shape),
+            border = Border(BorderStroke(0.5.dp, FnColors.MoreBorder), shape = shape),
             focusedBorder = Border(BorderStroke(1.2.dp, FnColors.Coral), shape = shape),
             pressedBorder = Border(BorderStroke(1.2.dp, FnColors.Coral), shape = shape),
         ),
@@ -1649,7 +1716,7 @@ private fun ProfileAvatar(username: String, modifier: Modifier = Modifier) {
     ) {
         Text(
             username.trim().take(1).ifBlank { "音" }.uppercase(),
-            color = FnColors.Background,
+            color = Color(0xFF101214),
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -1663,15 +1730,15 @@ private fun ServerChip(serverName: String) {
         modifier = Modifier
             .width(132.dp)
             .height(18.dp)
-            .border(0.5.dp, Color.White.copy(alpha = 0.17f), shape)
+            .border(0.5.dp, FnColors.BorderStrong, shape)
             .padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ProfileGlyphCanvas(ProfileGlyph.Server, Modifier.size(11.dp), Color(0xFF9FA5A8))
+        ProfileGlyphCanvas(ProfileGlyph.Server, Modifier.size(11.dp), FnColors.Muted)
         Spacer(Modifier.width(5.dp))
         Text(
             serverName.ifBlank { "NAS" },
-            color = Color(0xFFB7BBBE),
+            color = FnColors.TextSecondary,
             fontSize = 10.sp,
             lineHeight = 11.sp,
             maxLines = 1,
@@ -1697,14 +1764,14 @@ private fun ProfileActionButton(
         scale = ButtonDefaults.scale(focusedScale = 1.035f),
         colors = ButtonDefaults.colors(
             containerColor = Color.Transparent,
-            contentColor = Color(0xFFC7CACC),
+            contentColor = FnColors.TextSecondary,
             focusedContainerColor = FnColors.Coral.copy(alpha = 0.08f),
             focusedContentColor = FnColors.Coral,
             pressedContainerColor = FnColors.Coral.copy(alpha = 0.13f),
             pressedContentColor = FnColors.Coral,
         ),
         border = ButtonDefaults.border(
-            border = Border(BorderStroke(0.5.dp, Color.White.copy(alpha = 0.14f)), shape = shape),
+            border = Border(BorderStroke(0.5.dp, FnColors.MoreBorder), shape = shape),
             focusedBorder = Border(BorderStroke(1.2.dp, FnColors.Coral), shape = shape),
             pressedBorder = Border(BorderStroke(1.2.dp, FnColors.Coral), shape = shape),
         ),
@@ -2568,7 +2635,6 @@ private fun TrackCollection(
                 runCatching { transition.awaitCommitted() }
                     .onSuccess {
                         setError(null)
-                        onPlayer(target)
                     }
                     .onFailure { setError(AppError.Unknown(it.message)) }
             }
@@ -2617,7 +2683,6 @@ private fun TrackCollection(
             runCatching { transition.awaitCommitted() }
                 .onSuccess {
                     setError(null)
-                    onPlayer(target)
                 }
                 .onFailure { setError(AppError.Unknown(it.message)) }
         }
@@ -2841,10 +2906,10 @@ private fun DetailTrackCollection(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(FnColors.DividerStrong))
         if (showTrackList) {
             DetailTrackColumnHeader()
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.09f)))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(FnColors.Divider))
             LazyColumn(Modifier.weight(1f), state = listState) {
                 if (error != null) {
                     item { InlineError(error) }
@@ -2966,7 +3031,9 @@ private fun DetailBackButton(modifier: Modifier = Modifier, onClick: () -> Unit)
         ),
         contentPadding = PaddingValues(0.dp),
     ) {
-        Text("‹", fontSize = 36.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            BackChevron(Modifier.size(24.dp))
+        }
     }
 }
 
@@ -2992,16 +3059,57 @@ private fun DetailTabButton(label: String, selected: Boolean, modifier: Modifier
     }
 }
 
+private val DetailTrackPrimaryTextStyle = TextStyle(
+    fontSize = 15.sp,
+    lineHeight = 20.sp,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
+
+private val DetailTrackTitleTextStyle = DetailTrackPrimaryTextStyle.copy(
+    fontWeight = FontWeight.SemiBold,
+)
+
+private val DetailTrackSecondaryTextStyle = TextStyle(
+    fontSize = 13.sp,
+    lineHeight = 18.sp,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
+
+private val DetailTrackColumnHeaderTextStyle = TextStyle(
+    fontSize = 12.sp,
+    lineHeight = 16.sp,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
+
 @Composable
 private fun DetailTrackColumnHeader() {
     Row(
         Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("#", color = FnColors.Muted, fontSize = 12.sp, modifier = Modifier.width(54.dp))
-        Text("歌曲", color = FnColors.Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-        Text("歌手", color = FnColors.Muted, fontSize = 12.sp, modifier = Modifier.width(220.dp))
-        Text("时长", color = FnColors.Muted, fontSize = 12.sp, textAlign = TextAlign.End, modifier = Modifier.width(70.dp))
+        Box(
+            Modifier.width(54.dp).fillMaxHeight(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text("#", color = FnColors.Muted, style = DetailTrackColumnHeaderTextStyle)
+        }
+        Box(
+            Modifier.weight(1f).fillMaxHeight(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text("歌曲", color = FnColors.Muted, style = DetailTrackColumnHeaderTextStyle)
+        }
+        Box(
+            Modifier.width(220.dp).fillMaxHeight(),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text("歌手", color = FnColors.Muted, style = DetailTrackColumnHeaderTextStyle)
+        }
+        Box(
+            Modifier.width(70.dp).fillMaxHeight(),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Text("时长", color = FnColors.Muted, style = DetailTrackColumnHeaderTextStyle)
+        }
     }
 }
 
@@ -3038,34 +3146,64 @@ private fun DetailTrackRow(
         contentPadding = PaddingValues(horizontal = 15.dp, vertical = 0.dp),
     ) {
         val contentColor = LocalContentColor.current
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                (index + 1).toString().padStart(2, '0'),
-                color = contentColor.copy(alpha = 0.66f),
-                fontSize = 13.sp,
-                modifier = Modifier.width(54.dp),
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Text(track.title, color = contentColor, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            Modifier.fillMaxWidth().fillMaxHeight(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.width(54.dp).fillMaxHeight(),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    (index + 1).toString().padStart(2, '0'),
+                    color = contentColor.copy(alpha = 0.66f),
+                    style = DetailTrackSecondaryTextStyle,
+                )
+            }
+            Column(
+                Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    track.title,
+                    color = contentColor,
+                    style = DetailTrackTitleTextStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 track.albumName?.takeIf(String::isNotBlank)?.let {
-                    Text(it, color = contentColor.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        it,
+                        color = if (FnColors.isDark) contentColor.copy(alpha = 0.6f) else FnColors.Muted,
+                        style = DetailTrackSecondaryTextStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            Text(
-                track.artistName.orEmpty(),
-                color = contentColor.copy(alpha = 0.72f),
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(220.dp),
-            )
-            Text(
-                if (track.isCue) "需兼容" else formatDuration(track.durationMs ?: 0),
-                color = contentColor.copy(alpha = 0.72f),
-                fontSize = 14.sp,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(70.dp),
-            )
+            Box(
+                Modifier.width(220.dp).fillMaxHeight(),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    track.artistName.orEmpty(),
+                    color = contentColor.copy(alpha = 0.72f),
+                    style = DetailTrackPrimaryTextStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                Modifier.width(70.dp).fillMaxHeight(),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Text(
+                    if (track.isCue) "需兼容" else formatDuration(track.durationMs ?: 0),
+                    color = contentColor.copy(alpha = 0.72f),
+                    style = DetailTrackPrimaryTextStyle,
+                    textAlign = TextAlign.End,
+                )
+            }
         }
     }
 }
@@ -3138,7 +3276,7 @@ internal fun exactTrackQueueWindow(
     return ExactTrackQueueWindow(items = bounded.items, segments = segments)
 }
 
-private fun isTrackPlayable(track: Track): Boolean =
+internal fun isTrackPlayable(track: Track): Boolean =
     !track.isCue && (track.accessStatus == null || track.accessStatus == 0)
 
 @Composable
@@ -3166,9 +3304,9 @@ private fun PlaylistTile(
         ),
         scale = ButtonDefaults.scale(focusedScale = 1.025f),
         colors = ButtonDefaults.colors(
-            containerColor = Color(0xFF1B201F),
+            containerColor = FnColors.Surface,
             contentColor = FnColors.Text,
-            focusedContainerColor = Color(0xFF303634),
+            focusedContainerColor = FnColors.ControlStrong,
             focusedContentColor = FnColors.Text,
         ),
         contentPadding = PaddingValues(0.dp),
@@ -3538,12 +3676,12 @@ private fun ArtistAvatarPlaceholder(
     fontSize: TextUnit = 23.sp,
 ) {
     Box(
-        modifier.background(Color(0xFF2D4A46), CircleShape),
+        modifier.background(FnColors.EmptyArt, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             title.trim().take(1).ifBlank { "音" }.uppercase(),
-            color = FnColors.Teal,
+            color = FnColors.EmptyArtIcon,
             fontSize = fontSize,
             fontWeight = FontWeight.SemiBold,
         )
@@ -3615,9 +3753,9 @@ private fun LockupLabels(title: String, subtitle: String, modifier: Modifier = M
 private fun lockupButtonColors() = ButtonDefaults.colors(
     containerColor = Color.Transparent,
     contentColor = FnColors.Text,
-    focusedContainerColor = Color(0xFF303634),
+    focusedContainerColor = FnColors.ControlStrong,
     focusedContentColor = FnColors.Text,
-    pressedContainerColor = Color(0xFF303634),
+    pressedContainerColor = FnColors.ControlStrong,
     pressedContentColor = FnColors.Text,
     disabledContainerColor = Color.Transparent,
 )
@@ -3706,14 +3844,14 @@ private fun CatalogPageArrowButton(
         shape = ButtonDefaults.shape(shape, shape, shape, shape, shape),
         scale = ButtonDefaults.scale(focusedScale = 1.05f),
         colors = ButtonDefaults.colors(
-            containerColor = Color(0xFF171B1D),
-            contentColor = Color(0xFFB8BEC1),
+            containerColor = FnColors.TabContainer,
+            contentColor = FnColors.TextSecondary,
             focusedContainerColor = FnColors.Coral.copy(alpha = 0.09f),
             focusedContentColor = FnColors.Coral,
             pressedContainerColor = FnColors.Coral.copy(alpha = 0.14f),
             pressedContentColor = FnColors.Coral,
             disabledContainerColor = Color.Transparent,
-            disabledContentColor = Color(0xFF50575A),
+            disabledContentColor = FnColors.Muted,
         ),
         border = ButtonDefaults.border(
             border = Border(BorderStroke(1.5.dp, Color.Transparent), shape = shape),
@@ -3769,7 +3907,7 @@ private fun CatalogRetryButton(
 }
 
 @Composable
-private fun RemoteArtwork(
+internal fun RemoteArtwork(
     container: AuthenticatedAppDependencies,
     coverId: String,
     variant: CoverVariant,

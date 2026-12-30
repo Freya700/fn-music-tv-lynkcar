@@ -71,7 +71,7 @@ class PlaybackTransitionGuardsTest {
             activationRevision = 10,
             canonicalIds = listOf("a", "b", "c"),
             orderIds = listOf("c", "a", "b"),
-            fallbackMode = PlayMode.ListRepeat,
+            fallbackMode = PlayMode.Sequence,
             persistOnAccept = true,
             persistFallbackOnReject = false,
         )
@@ -209,6 +209,90 @@ class PlaybackTransitionGuardsTest {
     }
 
     @Test
+    fun `roam batch prefetches ten tracks in forward order`() = runBlocking {
+        val moves = mutableListOf<String>()
+        val nextWindows = mapOf(
+            "2" to window("3", previous = "2", next = "4"),
+            "4" to window("5", previous = "4", next = "6"),
+            "6" to window("7", previous = "6", next = "8"),
+            "8" to window("9", previous = "8", next = "10"),
+        )
+
+        val batch = resolveRoamBatch(
+            initial = window("1", next = "2"),
+            direction = RoamDirection.Next,
+            prepare = { playback(it.track) },
+            move = { _, id ->
+                moves += id
+                nextWindows.getValue(id)
+            },
+        )
+
+        assertEquals(
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "10"),
+            batch.nodes.map(RoamNode::roamId),
+        )
+        assertEquals(10, batch.tracks.size)
+        assertEquals(0, batch.startIndex)
+        assertEquals(listOf("2", "4", "6", "8"), moves)
+    }
+
+    @Test
+    fun `roam batch skips unavailable and duplicated tracks while filling the batch`() = runBlocking {
+        val moves = mutableListOf<String>()
+        val nextWindows = mapOf(
+            "2" to window("3", previous = "2", next = "4"),
+            "4" to window("5", previous = "4", next = "6", trackIds = mapOf("5" to "1")),
+            "6" to window("7", previous = "6", next = "8"),
+            "8" to window("9", previous = "8", next = "10"),
+            "10" to window("11", previous = "10", next = "12"),
+        )
+
+        val batch = resolveRoamBatch(
+            initial = window("1", next = "2"),
+            direction = RoamDirection.Next,
+            prepare = {
+                if (it.roamId == "3") throw AppException(AppError.UnavailableTrack)
+                playback(it.track)
+            },
+            move = { _, id ->
+                moves += id
+                nextWindows.getValue(id)
+            },
+        )
+
+        assertEquals(
+            listOf("1", "2", "4", "6", "7", "8", "9", "10", "11", "12"),
+            batch.nodes.map(RoamNode::roamId),
+        )
+        assertEquals(listOf("2", "4", "6", "8", "10"), moves)
+    }
+
+    @Test
+    fun `roam batch previews previous tracks in forward order`() = runBlocking {
+        val moves = mutableListOf<String>()
+        val previousWindows = mapOf(
+            "9" to window("8", previous = "7", next = "9"),
+            "7" to window("6", previous = "5", next = "7"),
+        )
+
+        val batch = resolveRoamBatch(
+            initial = window("10", previous = "9", next = "11"),
+            direction = RoamDirection.Previous,
+            count = 4,
+            prepare = { playback(it.track) },
+            move = { _, id ->
+                moves += id
+                previousWindows.getValue(id)
+            },
+        )
+
+        assertEquals(listOf("7", "8", "9", "10"), batch.nodes.map(RoamNode::roamId))
+        assertEquals(3, batch.startIndex)
+        assertEquals(listOf("9"), moves)
+    }
+
+    @Test
     fun `natural completion token is single flight until the media item changes`() {
         val gate = RoamAutoAdvanceGate()
 
@@ -230,7 +314,7 @@ class PlaybackTransitionGuardsTest {
         activationRevision = activationRevision,
         canonicalIds = canonical,
         orderIds = order,
-        fallbackMode = PlayMode.ListRepeat,
+        fallbackMode = PlayMode.Sequence,
         persistOnAccept = true,
         persistFallbackOnReject = false,
     )
@@ -242,10 +326,15 @@ class PlaybackTransitionGuardsTest {
         failure
     }
 
-    private fun window(id: String): RoamWindow = RoamWindow(
-        previous = null,
-        current = RoamNode(id, track(id)),
-        next = null,
+    private fun window(
+        id: String,
+        previous: String? = null,
+        next: String? = null,
+        trackIds: Map<String, String> = emptyMap(),
+    ): RoamWindow = RoamWindow(
+        previous = previous?.let { RoamNode(it, track(trackIds[it] ?: it)) },
+        current = RoamNode(id, track(trackIds[id] ?: id)),
+        next = next?.let { RoamNode(it, track(trackIds[it] ?: it)) },
     )
 
     private fun playback(track: Track) = PlaybackTrack(

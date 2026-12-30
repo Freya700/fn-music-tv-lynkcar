@@ -39,7 +39,9 @@
 
 ## 下载安装
 
-前往本仓库 [Releases](https://github.com/Freya700/fn-music-tv-lynkcar/releases) 下载小八桌面兼容包 `fn-music-tv-lynkcar-1.1.2-xiaoba-fnmusic.apk`。安装前请先卸载官方飞牛音乐；兼容包使用独立包名 `com.trim.music`，登录态与原版不共享。
+前往本仓库 [Releases](https://github.com/Freya700/fn-music-tv-lynkcar/releases) 下载小八桌面兼容包 `fn-music-tv-lynkcar-1.1.17-xiaoba-fnmusic.apk`。安装前请先卸载官方飞牛音乐；兼容包使用独立包名 `com.trim.music`，登录态与原版不共享。
+
+> 1.1.2 及之后的版本使用同一签名，可直接覆盖安装；无需卸载，登录状态和设置会保留。
 
 ## 构建车机版
 
@@ -53,7 +55,7 @@
 ./gradlew :app:assembleSideloadDebug
 ```
 
-产物位于 `app/build/outputs/apk/sideload/debug/fn-music-tv-1.1.2-sideload-debug.apk`。
+产物位于 `app/build/outputs/apk/sideload/debug/fn-music-tv-1.1.17-sideload-debug.apk`。
 
 ## 原作者与致谢
 

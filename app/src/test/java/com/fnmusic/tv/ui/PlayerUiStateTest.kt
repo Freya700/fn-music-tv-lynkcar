@@ -162,7 +162,7 @@ class PlayerUiStateTest {
 
     @Test fun `play mode labels cover the controller cycle`() {
         assertEquals(
-            listOf("列表循环", "随机播放", "单曲循环", "顺序播放"),
+            listOf("顺序播放", "随机播放", "单曲循环"),
             PlayMode.entries.map(::playModeLabel),
         )
     }

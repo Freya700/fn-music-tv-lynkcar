@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.fnmusic.tv.core.playback.PlaybackUiState
 import com.fnmusic.tv.core.model.playback.PlayMode
@@ -193,6 +194,36 @@ class PlayerOverlayFocusTest {
         composeRule.runOnIdle { assertEquals(37, removedQueueIndex.get()) }
     }
 
+    @Test fun roamingQueueUsesTheNormalTitleAndKeepsRoamSelectionReadOnly() {
+        val selectedQueueIndex = AtomicInteger(-1)
+        composeRule.setContent {
+            FnMusicTheme {
+                PlaybackQueueOverlay(
+                    items = listOf(
+                        PlaybackQueueItem("current", "Current", "Artist", queueIndex = 37, isCurrent = true),
+                    ),
+                    loadedCount = 1,
+                    queueError = null,
+                    canRetry = false,
+                    onRetry = {},
+                    onSelect = selectedQueueIndex::set,
+                    onRemove = {},
+                    onInteraction = {},
+                    removalEnabled = false,
+                    bottomInset = 124.dp,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("当前播放 (1)").assertExists()
+        composeRule.onNodeWithText("播放列表 (1)").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("从播放队列删除 Current").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("1. Current Artist，正在播放")
+            .assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.runOnIdle { assertEquals(37, selectedQueueIndex.get()) }
+    }
+
     @Test fun normalControlsTraverseAllActionsAndCycleEveryMode() {
         val modeCycles = AtomicInteger(0)
         renderControls(roaming = false, modeCycles = modeCycles)
@@ -201,7 +232,7 @@ class PlayerOverlayFocusTest {
         val previous = composeRule.onNodeWithContentDescription("上一首")
         val next = composeRule.onNodeWithContentDescription("下一首")
         val queue = composeRule.onNodeWithContentDescription("播放队列，共 5 首")
-        val listRepeat = composeRule.onNodeWithContentDescription("播放模式：列表循环")
+        val sequential = composeRule.onNodeWithContentDescription("播放模式：顺序播放")
         val favorite = composeRule.onNodeWithContentDescription("收藏当前歌曲")
 
         PlayMode.entries.forEach { mode ->
@@ -211,22 +242,26 @@ class PlayerOverlayFocusTest {
 
         play.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         previous.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
-        listRepeat.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        favorite.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         previous.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         play.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         next.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        sequential.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         queue.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        sequential.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         next.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         play.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         previous.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
-        listRepeat.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         favorite.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
-        listRepeat.assertIsFocused()
+        previous.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        play.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        next.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        sequential.assertIsFocused()
 
-        assertModeCycle("列表循环", "随机播放")
+        assertModeCycle("顺序播放", "随机播放")
         assertModeCycle("随机播放", "单曲循环")
         assertModeCycle("单曲循环", "顺序播放")
-        assertModeCycle("顺序播放", "列表循环")
+        assertModeCycle("顺序播放", "随机播放")
         composeRule.runOnIdle { assertEquals(4, modeCycles.get()) }
     }
 
@@ -244,14 +279,22 @@ class PlayerOverlayFocusTest {
         val play = composeRule.onNodeWithContentDescription("播放")
         val previous = composeRule.onNodeWithContentDescription("上一首")
         val favorite = composeRule.onNodeWithContentDescription("收藏当前歌曲")
+        val playlist = composeRule.onNodeWithContentDescription("显示播放列表")
         val next = composeRule.onNodeWithContentDescription("下一首")
         val exit = composeRule.onNodeWithContentDescription("退出漫游")
+        playlist.assertExists()
         play.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         previous.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        exit.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         favorite.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        exit.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         previous.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         play.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
         next.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        playlist.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        next.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        play.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        previous.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
         exit.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
 
         composeRule.runOnIdle { assertEquals(1, exits.get()) }
@@ -381,9 +424,9 @@ class PlayerOverlayFocusTest {
                 )
             }
         }
-        composeRule.onNodeWithContentDescription("播放模式：列表循环").assertIsFocused()
+        composeRule.onNodeWithContentDescription("播放模式：顺序播放").assertIsFocused()
         composeRule.runOnIdle { interactions.set(0) }
-        composeRule.onNodeWithContentDescription("播放模式：列表循环")
+        composeRule.onNodeWithContentDescription("播放模式：顺序播放")
             .performTouchInput { click() }
         composeRule.runOnIdle { assertTrue(interactions.get() > 0) }
     }
@@ -746,7 +789,7 @@ private fun PlayerControlHarness(
     val queueFocus = remember { FocusRequester() }
     val exitRoamFocus = remember { FocusRequester() }
     val statusRetryFocus = remember { FocusRequester() }
-    var playMode by remember { mutableStateOf(PlayMode.ListRepeat) }
+    var playMode by remember { mutableStateOf(PlayMode.Sequence) }
     LaunchedEffect(Unit) {
         yield()
         when (initialFocus) {
@@ -788,6 +831,8 @@ private fun PlayerControlHarness(
                 onCycleMode()
             },
             onOpenQueue = {},
+            roamPlaylistVisible = false,
+            onToggleRoamPlaylist = {},
             onExitRoam = onExitRoam,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -842,7 +887,7 @@ private fun PlayerRetryHarness(
             exitRoamFocus = exitRoamFocus,
             statusRetryFocus = retryFocus,
             statusRetryAvailable = true,
-            playMode = PlayMode.ListRepeat,
+            playMode = PlayMode.Sequence,
             favorite = false,
             favoriteEnabled = true,
             queueCount = 5,
@@ -854,6 +899,8 @@ private fun PlayerRetryHarness(
             onToggleFavorite = {},
             onCyclePlayMode = {},
             onOpenQueue = {},
+            roamPlaylistVisible = false,
+            onToggleRoamPlaylist = {},
             onExitRoam = {},
             modifier = Modifier.align(Alignment.BottomCenter),
         )

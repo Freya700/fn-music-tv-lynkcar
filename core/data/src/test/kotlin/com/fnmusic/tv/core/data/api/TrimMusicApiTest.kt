@@ -445,6 +445,28 @@ class TrimMusicApiTest {
         assertEquals(1, server.requestCount)
     }
 
+    @Test fun `search endpoints cover songs and artists with documented query names`() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder().body(
+                """{"code":0,"msg":"","data":{"list":[{"guid":"track-1","title":"小小虫","duration":227000}],"total":1,"sort":""}}""",
+            ).build(),
+        )
+        server.enqueue(
+            MockResponse.Builder().body(
+                """{"code":0,"msg":"","data":{"list":[{"guid":"artist-1","name":"方大同","trackCount":6}],"total":1}}""",
+            ).build(),
+        )
+        val api = api()
+
+        val tracks = api.searchTracks("test", page = 1, size = 24)
+        val artists = api.searchArtists("test", page = 1, size = 4)
+
+        assertEquals("小小虫", tracks.list.single().title)
+        assertEquals("方大同", artists.list.single().name)
+        assertEquals("/music/api/v1/search/track?q=test&page=1&size=24", server.takeRequest().target)
+        assertEquals("/music/api/v1/search/artist?q=test&page=1&size=4", server.takeRequest().target)
+    }
+
     private fun api(client: OkHttpClient = TrimMusicApi.client()): TrimMusicApi {
         val origin = server.url("/")
         return TrimMusicApi(

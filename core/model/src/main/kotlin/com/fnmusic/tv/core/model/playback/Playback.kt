@@ -13,13 +13,12 @@ const val MAX_ACTIVE_QUEUE_ITEMS = 250
 const val DEFAULT_QUEUE_PAGE_SIZE = 50
 
 enum class PlayMode {
-    ListRepeat,
+    Sequence,
     Shuffle,
     SingleRepeat,
-    Sequence,
 }
 
-val DEFAULT_PLAY_MODE: PlayMode = PlayMode.ListRepeat
+val DEFAULT_PLAY_MODE: PlayMode = PlayMode.Sequence
 
 enum class RepeatBehavior { Off, One, All }
 
@@ -30,10 +29,9 @@ data class PlayModeMapping(
 
 val PlayMode.mapping: PlayModeMapping
     get() = when (this) {
-        PlayMode.ListRepeat -> PlayModeMapping(RepeatBehavior.All, shuffleEnabled = false)
+        PlayMode.Sequence -> PlayModeMapping(RepeatBehavior.Off, shuffleEnabled = false)
         PlayMode.Shuffle -> PlayModeMapping(RepeatBehavior.All, shuffleEnabled = true)
         PlayMode.SingleRepeat -> PlayModeMapping(RepeatBehavior.One, shuffleEnabled = false)
-        PlayMode.Sequence -> PlayModeMapping(RepeatBehavior.Off, shuffleEnabled = false)
     }
 
 fun PlayMode.next(): PlayMode = PlayMode.entries[(ordinal + 1) % PlayMode.entries.size]

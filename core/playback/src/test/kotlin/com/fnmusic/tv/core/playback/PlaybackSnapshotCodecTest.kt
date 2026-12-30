@@ -49,7 +49,7 @@ class PlaybackSnapshotCodecTest {
                 currentIndex = 0,
             ),
             kind = QueueKind.Normal,
-            mode = PlayMode.ListRepeat,
+            mode = PlayMode.Sequence,
             shuffleOrder = emptyList(),
             roamWindow = null,
             currentRoamId = null,
@@ -161,13 +161,38 @@ class PlaybackSnapshotCodecTest {
     }
 
     @Test
+    fun `roam row ids survive a batch snapshot round trip`() {
+        val snapshot = PlaybackSnapshot(
+            generation = 8,
+            revision = 42,
+            items = listOf(mediaItem("batch-track", roamId = "batch-roam")),
+            index = 0,
+            positionMs = 0L,
+            source = null,
+            window = null,
+            kind = QueueKind.Roam,
+            mode = PlayMode.Sequence,
+            shuffleOrder = emptyList(),
+            roamWindow = null,
+            currentRoamId = "batch-roam",
+            frozen = null,
+            playIntent = PlaybackPlayIntent.Pause,
+        )
+
+        val decoded = requireNotNull(PlaybackSnapshotCodec.decode(PlaybackSnapshotCodec.encode(snapshot)))
+
+        assertEquals("batch-roam", decoded.currentRoamId)
+        assertEquals("batch-roam", decoded.items.single().mediaMetadata.extras?.getString(ROAM_ID_KEY))
+    }
+
+    @Test
     fun `v2 window without exact segments fails closed`() {
         val root = JSONObject(legacyQueueJson("track-a", includeWindow = true))
             .put("version", PlaybackSnapshotCodec.Version)
             .put("generation", 1)
             .put("revision", 2)
             .put("kind", QueueKind.Normal.name)
-            .put("mode", PlayMode.ListRepeat.name)
+            .put("mode", PlayMode.Sequence.name)
             .put("playIntent", PlaybackPlayIntent.Pause.name)
             .put("shuffleOrder", JSONArray())
 
@@ -187,7 +212,7 @@ class PlaybackSnapshotCodecTest {
                     source = null,
                     window = null,
                     kind = QueueKind.Normal,
-                    mode = PlayMode.ListRepeat,
+                    mode = PlayMode.Sequence,
                     shuffleOrder = emptyList(),
                     roamWindow = null,
                     currentRoamId = null,
@@ -214,7 +239,7 @@ class PlaybackSnapshotCodecTest {
         )
     }
 
-    private fun mediaItem(id: String): MediaItem = MediaItem.Builder()
+    private fun mediaItem(id: String, roamId: String? = null): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         .setUri("https://example.test/$id.flac")
         .setMediaMetadata(
@@ -226,6 +251,7 @@ class PlaybackSnapshotCodecTest {
                 .setExtras(Bundle().apply {
                     putString(AUDIO_FORMAT_KEY, "FLAC")
                     putString(COVER_ID_KEY, "cover-$id")
+                    roamId?.let { putString(ROAM_ID_KEY, it) }
                 })
                 .build(),
         )
@@ -275,4 +301,36 @@ class PlaybackSnapshotCodecTest {
             }
         }
         .toString()
+}
+
+@RunWith(RobolectricTestRunner::class)
+class LegacyPlayModeMigrationTest {
+    @Test
+    fun `legacy list repeat mode is restored as sequential playback`() {
+        val encoded = PlaybackSnapshotCodec.encode(
+            PlaybackSnapshot(
+                generation = 1,
+                revision = 2,
+                items = listOf(
+                    MediaItem.Builder()
+                        .setMediaId("track-1")
+                        .setUri(Uri.parse("https://example.test/track-1.flac"))
+                        .build(),
+                ),
+                index = 0,
+                positionMs = 0L,
+                source = null,
+                window = null,
+                kind = QueueKind.Normal,
+                mode = PlayMode.Sequence,
+                shuffleOrder = emptyList(),
+                roamWindow = null,
+                currentRoamId = null,
+                frozen = null,
+                playIntent = PlaybackPlayIntent.Pause,
+            ),
+        )
+        val old = JSONObject(encoded).put("mode", "ListRepeat").toString()
+        assertEquals(PlayMode.Sequence, PlaybackSnapshotCodec.decode(old)?.mode)
+    }
 }

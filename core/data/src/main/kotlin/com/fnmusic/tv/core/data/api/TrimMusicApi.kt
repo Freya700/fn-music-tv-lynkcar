@@ -83,6 +83,12 @@ class TrimMusicApi(
     suspend fun allTracks(page: Int, size: Int = 50): SortedPageListDto<TrackDto> =
         get("track/list", "page" to page, "size" to size, "sort" to "createdAt,desc")
 
+    suspend fun searchTracks(query: String, page: Int, size: Int = 24): SortedPageListDto<TrackDto> =
+        get("search/track", "q" to query, "page" to page, "size" to size)
+
+    suspend fun searchArtists(query: String, page: Int, size: Int = 4): SortedPageListDto<ArtistDto> =
+        get("search/artist", "q" to query, "page" to page, "size" to size)
+
     suspend fun favoriteTracks(page: Int, size: Int = 50): PageListDto<TrackDto> =
         get("favorite-track/list", "page" to page, "size" to size, "sort" to "favoriteAt,desc")
 

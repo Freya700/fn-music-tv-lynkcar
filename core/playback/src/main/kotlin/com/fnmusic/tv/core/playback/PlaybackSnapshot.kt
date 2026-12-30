@@ -109,8 +109,16 @@ internal object PlaybackSnapshotCodec {
         val kind = root.enumValue<QueueKind>("kind").let { value ->
             if (legacy) value ?: QueueKind.Normal else requireNotNull(value) { "Unknown playback queue kind" }
         }
-        val mode = root.enumValue<PlayMode>("mode").let { value ->
-            if (legacy) value ?: PlayMode.ListRepeat else requireNotNull(value) { "Unknown playback mode" }
+        val mode = root.optNullableString("mode").let { value ->
+            when {
+                // 旧版本默认列表循环；升级后只保留顺序/随机/单曲三种模式，读取时按顺序播放迁移。
+                value == "ListRepeat" -> PlayMode.Sequence
+                legacy -> value?.let { stored -> PlayMode.entries.firstOrNull { it.name == stored } }
+                    ?: PlayMode.Sequence
+                else -> requireNotNull(PlayMode.entries.firstOrNull { it.name == value }) {
+                    "Unknown playback mode"
+                }
+            }
         }
         val shuffleOrder = if (legacy) {
             root.optJSONArray("shuffleOrder")?.strings().orEmpty()
@@ -168,6 +176,7 @@ internal object PlaybackSnapshotCodec {
         .put("album", item.mediaMetadata.albumTitle?.toString())
         .put("format", item.mediaMetadata.extras?.getString(AUDIO_FORMAT_KEY))
         .put("coverId", item.mediaMetadata.extras?.getString(COVER_ID_KEY))
+        .put("roamId", item.mediaMetadata.extras?.getString(ROAM_ID_KEY))
         .put(
             "durationMs",
             item.mediaMetadata.extras
@@ -194,6 +203,7 @@ internal object PlaybackSnapshotCodec {
                             value.optNullableString("format"),
                             value.optNullableString("coverId"),
                             value.optNullableLong("durationMs"),
+                            value.optNullableString("roamId"),
                         ),
                     )
                     .build(),
@@ -342,10 +352,16 @@ internal object PlaybackSnapshotCodec {
         }
     }
 
-    private fun mediaExtras(audioFormat: String?, coverId: String?, durationMs: Long?): Bundle = Bundle().apply {
+    private fun mediaExtras(
+        audioFormat: String?,
+        coverId: String?,
+        durationMs: Long?,
+        roamId: String? = null,
+    ): Bundle = Bundle().apply {
         audioFormat?.takeIf(String::isNotBlank)?.let { putString(AUDIO_FORMAT_KEY, it) }
         coverId?.takeIf(String::isNotBlank)?.let { putString(COVER_ID_KEY, it) }
         durationMs?.takeIf { it > 0L }?.let { putLong(DECLARED_DURATION_MS_KEY, it) }
+        roamId?.takeIf(String::isNotBlank)?.let { putString(ROAM_ID_KEY, it) }
     }
 
     private fun isCompleteIdOrder(canonicalIds: List<String>, orderedIds: List<String>): Boolean =
