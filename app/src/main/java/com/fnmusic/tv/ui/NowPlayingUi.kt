@@ -392,6 +392,7 @@ private fun musicArtworkLabel(title: String): String {
 // 车机版底栏高度：原 82dp 收窄约三分之一至 55dp（约原高度的 2/3）。
 internal val NowPlayingBarHeight = 55.dp
 internal val NowPlayingBarBottomMargin = 14.dp
+internal val NowPlayingBarCoverSize = 40.dp
 
 @Composable
 internal fun NowPlayingBar(
@@ -443,7 +444,7 @@ internal fun NowPlayingBar(
                     NowPlayingCover(
                         container = container,
                         playback = playback,
-                        modifier = Modifier.size(52.dp),
+                        modifier = Modifier.size(NowPlayingBarCoverSize),
                         shape = RoundedCornerShape(8.dp),
                         fontSize = 22.sp,
                     )
