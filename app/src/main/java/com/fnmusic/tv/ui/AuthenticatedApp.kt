@@ -229,7 +229,13 @@ internal fun AuthenticatedApp(
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(bottom = if (showBottomBar) 96.dp else 0.dp),
+                .padding(
+                    bottom = if (showBottomBar) {
+                        NowPlayingBarHeight + NowPlayingBarBottomMargin
+                    } else {
+                        0.dp
+                    },
+                ),
         ) {
     stateHolder.SaveableStateProvider(route.storageKey()) {
         CompositionLocalProvider(
@@ -393,7 +399,7 @@ internal fun AuthenticatedApp(
                     .align(Alignment.BottomCenter)
                     .zIndex(20f)
                     .padding(horizontal = 64.dp)
-                    .padding(bottom = 14.dp),
+                    .padding(bottom = NowPlayingBarBottomMargin),
                 onOpenPlayer = {
                     searchOpen = false
                     open(LibraryRoute.Player(null))

@@ -389,6 +389,10 @@ private fun musicArtworkLabel(title: String): String {
     return if (trimmed.isEmpty() || trimmed.first().code < 128) "♪" else trimmed.first().toString()
 }
 
+// 车机版底栏高度：原 82dp 收窄约三分之一至 55dp（约原高度的 2/3）。
+internal val NowPlayingBarHeight = 55.dp
+internal val NowPlayingBarBottomMargin = 14.dp
+
 @Composable
 internal fun NowPlayingBar(
     container: AuthenticatedAppDependencies,
@@ -407,7 +411,7 @@ internal fun NowPlayingBar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(82.dp)
+            .height(NowPlayingBarHeight)
             .clip(barShape)
             .background(FnColors.BarBackground)
             .border(0.75.dp, FnColors.BarBorder, barShape),

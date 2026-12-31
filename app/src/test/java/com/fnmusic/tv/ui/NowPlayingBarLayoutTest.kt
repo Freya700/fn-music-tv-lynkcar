@@ -34,4 +34,10 @@ class NowPlayingBarLayoutTest {
         assertTrue(abs(nowPlayingBarControlsGap(896.dp / 3f).value - 50f) <= 0.01f)
         assertTrue(abs(nowPlayingBarControlsGap(1152.dp / 3f).value - 50f) <= 0.01f)
     }
+
+    @Test
+    fun `car bottom bar height is about two thirds and content reserve follows`() {
+        assertTrue(abs(NowPlayingBarHeight.value - 55f) <= 0.01f)
+        assertTrue(abs((NowPlayingBarHeight + NowPlayingBarBottomMargin).value - 69f) <= 0.01f)
+    }
 }
