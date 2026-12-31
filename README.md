@@ -39,7 +39,14 @@
 
 ## 下载安装
 
-当前车机版统一使用包名 `com.trimcar.music`，交付文件按 `fn-music-car-<版本号>.apk` 命名。旧 Releases 中的小八兼容包和原主包为历史版本，不再维护。
+> **1.1.17 安装前必须卸载旧 App。**
+>
+> 车机版包名已统一为 `com.trimcar.music`，与旧版 `com.trim.music`、`com.fnmusic.tv.lynkcar` 都不同，无法覆盖安装。请先卸载旧 App，再安装 `fn-music-car-1.1.17.apk`；卸载会清除旧 App 的登录状态和设置。
+
+- [统一车机版 1.1.17 Release](https://github.com/Freya700/fn-music-tv-lynkcar/releases/tag/v1.1.17-car)
+- [fn-music-car-1.1.17.apk](https://github.com/Freya700/fn-music-tv-lynkcar/releases/download/v1.1.17-car/fn-music-car-1.1.17.apk)
+
+旧 Release `v1.1.17-lynkcar` 中的小八兼容包和旧主包为历史双包版本，不再维护。
 
 ## 构建车机版
 
