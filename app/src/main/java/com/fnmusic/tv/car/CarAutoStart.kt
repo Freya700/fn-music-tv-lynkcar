@@ -12,7 +12,7 @@ import com.fnmusic.tv.MainActivity
 import com.fnmusic.tv.core.playback.PlaybackServiceComponent
 
 internal object CarAutoStart {
-    const val EXTRA_SILENT_BOOT = "com.fnmusic.tv.lynkcar.EXTRA_SILENT_BOOT"
+    const val EXTRA_SILENT_BOOT = "com.trimcar.music.EXTRA_SILENT_BOOT"
     private const val BOOT_SERVICE_DELAY_MS = 3_000L
 
     /**

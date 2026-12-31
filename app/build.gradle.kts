@@ -32,9 +32,6 @@ val allowUnsignedRelease = providers.gradleProperty("allowUnsignedRelease").orNu
 val updateManifestUrl = providers.gradleProperty("fnMusicUpdateManifestUrl").orNull
     ?: providers.environmentVariable("FN_MUSIC_UPDATE_MANIFEST_URL").orNull
     ?: ""
-// 默认独立包名；可用 -PcarAppId=com.trim.music 构建「飞牛音乐」同包名兼容包
-val carApplicationId = providers.gradleProperty("carAppId").orNull?.takeIf { it.isNotBlank() }
-    ?: "com.fnmusic.tv.lynkcar"
 val flacDecoderAar = rootProject.file(
     "third_party/media3-decoder-flac/media3-decoder-flac-1.10.1-libflac-1.5.0.aar",
 )
@@ -59,19 +56,9 @@ android {
     namespace = "com.fnmusic.tv"
     compileSdk = 36
 
-    sourceSets {
-        getByName("main") {
-            // 兼容包（包名 com.trim.music）使用独立清单：
-            // 启动入口改为官方同名组件 com.trim.music.SplashActivity，供小八桌面等按组件名拉起。
-            if (carApplicationId == "com.trim.music") {
-                manifest.srcFile("src/xiaoba/AndroidManifest.xml")
-            }
-        }
-    }
-
     defaultConfig {
-        // 车机定制独立包名，避免与原版「回声台」冲突
-        applicationId = carApplicationId
+        // 车机版统一包名；不再保留小八兼容包与原主包两套构建
+        applicationId = "com.trimcar.music"
         minSdk = 23
         targetSdk = 36
         versionCode = managedVersionCode
@@ -86,11 +73,6 @@ android {
             // 禁用上游自更新，避免把原版安装包覆盖到车机定制包名上
             buildConfigField("boolean", "SELF_UPDATE_ENABLED", "false")
             buildConfigField("String", "UPDATE_MANIFEST_URL", updateManifestUrl.asBuildConfigString())
-        }
-        create("store") {
-            dimension = "distribution"
-            buildConfigField("boolean", "SELF_UPDATE_ENABLED", "false")
-            buildConfigField("String", "UPDATE_MANIFEST_URL", "".asBuildConfigString())
         }
     }
 
@@ -108,10 +90,6 @@ android {
     }
 
     buildTypes {
-        debug {
-            // 车机定制版已有独立 applicationId，不再追加 .debug 后缀
-            versionNameSuffix = "-lynkcar"
-        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -209,9 +187,7 @@ tasks.named("preBuild").configure {
 tasks.configureEach {
     if (
         name == "packageSideloadRelease" ||
-        name == "bundleSideloadRelease" ||
-        name == "packageStoreRelease" ||
-        name == "bundleStoreRelease"
+        name == "bundleSideloadRelease"
     ) {
         dependsOn(verifyReleaseSigning)
     }
@@ -251,7 +227,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     "sideloadImplementation"(libs.appupdate)
-    "storeImplementation"(libs.appupdate.noop)
     baselineProfile(project(":baselineprofile"))
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

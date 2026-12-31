@@ -1,5 +1,7 @@
 <resources>
-    <string name="app_name">飞牛音乐-osn</string>
+    <string name="app_name">飞牛音乐车机版</string>
+    <string name="app_brand_title">飞牛音乐车机版</string>
+    <string name="app_edition_subtitle">飞牛音乐车机版 · %1$s（%2$d）</string>
     <string name="playback_channel_name">后台播放</string>
 
     <!--

@@ -1,22 +1,22 @@
-# 飞牛音乐-osn · 领克 OSN 车机版
+# 飞牛音乐车机版
 
-基于 [QiaoKes/fn-music-tv](https://github.com/QiaoKes/fn-music-tv)（回声台）修改的飞牛音乐第三方客户端，面向 **2025 款领克 03（LYNK OS N，2560×1600）** 车机做了专门适配，也兼容小八桌面。
+基于 [QiaoKes/fn-music-tv](https://github.com/QiaoKes/fn-music-tv)（回声台）修改的飞牛音乐第三方客户端，面向 **2025 款领克 03（LYNK OS N，2560×1600）** 车机做了适配。
 
 > 本项目为第三方客户端，与飞牛官方无关。
 >
 > - **原版项目（原作者）**：[QiaoKes/fn-music-tv](https://github.com/QiaoKes/fn-music-tv)（作者 Tag mig hånden），本仓库的全部基础代码来自该项目。
-> - **领克车机版修改**：由 Hydra（GitHub [Freya700](https://github.com/Freya700)）维护。
+> - **飞牛音乐车机版**：由 Hydra（GitHub [Freya700](https://github.com/Freya700)）维护。
 
 ## 车机版主要改动
 
 - **车机分辨率与密度**：2560×1600 自动使用 400 dpi，可在设置中切换自动 / 系统 / 320 / 400 / 240，不改系统全局密度。
-- **独立包名**：主包 `com.fnmusic.tv.lynkcar`；小八桌面兼容包 `com.trim.music`（用 `-PcarAppId=com.trim.music` 构建）。
-- **音乐软件身份**：声明 `APP_MUSIC` 分类并提供 MediaLibraryService，小八桌面「选择音乐应用」与系统媒体来源均可识别；兼容包额外提供 `com.trim.music.SplashActivity`、`com.ryanheise.audioservice.AudioService` 以匹配小八内置音源适配表。
+- **统一包名**：`com.trimcar.music`，只保留一个车机版构建，不再提供小八兼容包和原主包。
+- **音乐软件身份**：声明 `APP_MUSIC` 分类并提供 MediaLibraryService，系统媒体来源可识别。
 - **开机静默启动 + 自动播放**：监听 `BOOT_COMPLETED`，延迟拉起播放服务并恢复上次队列自动播放；使用最低重要性静音通道，不弹横幅通知。
 - **媒体通知**：中文环境下把 Media3 通知按钮标题覆盖为「上一首 / 播放 / 暂停 / 下一首」，避免小八桌面媒体条文字换行重叠；支持封面显示。
 - **首页**：随机漫游、收藏、最近播放、最近添加、歌单（全部歌单移到最后），最近播放来自 `play-history/list`。
 - **缓存**：封面/资料缓存档位 + 真实音频缓存（Media3 `SimpleCache`，500 MB / 1 GB / 2 GB / 5 GB 可选，LRU 淘汰）。
-- **应用信息**：名称「飞牛音乐-osn」、粉色图标，设置页「关于」展示原作者与车机版信息；关闭上游自更新。
+- **应用信息**：名称「飞牛音乐车机版」、粉色图标，设置页「关于」展示原作者、车机版信息与当前版本；关闭上游自更新。
 
 ## 界面预览
 
@@ -39,29 +39,23 @@
 
 ## 下载安装
 
-前往本仓库 [Releases](https://github.com/Freya700/fn-music-tv-lynkcar/releases) 下载小八桌面兼容包 `fn-music-tv-lynkcar-1.1.17-xiaoba-fnmusic.apk`。安装前请先卸载官方飞牛音乐；兼容包使用独立包名 `com.trim.music`，登录态与原版不共享。
-
-> 1.1.2 及之后的版本使用同一签名，可直接覆盖安装；无需卸载，登录状态和设置会保留。
+当前车机版统一使用包名 `com.trimcar.music`，交付文件按 `fn-music-car-<版本号>.apk` 命名。旧 Releases 中的小八兼容包和原主包为历史版本，不再维护。
 
 ## 构建车机版
 
 环境要求：JDK 21、Android SDK 36（platform-36、build-tools 36.0.0）。
 
 ```sh
-# 小八桌面兼容包（com.trim.music）
-./gradlew :app:assembleSideloadDebug -PcarAppId=com.trim.music
-
-# 主包（com.fnmusic.tv.lynkcar）
 ./gradlew :app:assembleSideloadDebug
 ```
 
-产物位于 `app/build/outputs/apk/sideload/debug/fn-music-tv-1.1.17-sideload-debug.apk`。
+产物位于 `app/build/outputs/apk/sideload/debug/`，当前版本交付文件名为 `fn-music-car-1.1.17.apk`。
 
 ## 原作者与致谢
 
 - 原作者仓库：[https://github.com/QiaoKes/fn-music-tv](https://github.com/QiaoKes/fn-music-tv)
 - 原作者：Tag mig hånden（[QiaoKes](https://github.com/QiaoKes)）
-- 本仓库是基于原版修改的领克 OSN 车机版，遵循原项目 GPL-3.0 协议并保留原作者署名；车机适配改动由 Hydra 完成。
+- 本仓库是基于原版修改的飞牛音乐车机版，遵循原项目 GPL-3.0 协议并保留原作者署名；车机适配改动由 Hydra 完成。
 
 ## 许可
 

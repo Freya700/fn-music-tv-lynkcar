@@ -11,7 +11,7 @@ import java.util.Locale
 
 /**
  * 把未捕获异常写入应用专属外部目录，便于车机/手机上直接取日志定位闪退：
- * /sdcard/Android/data/com.fnmusic.tv.lynkcar/files/crash/crash-*.txt
+ * /sdcard/Android/data/com.trimcar.music/files/crash/crash-*.txt
  * 不需要额外存储权限，也可用 adb pull 取出。
  */
 object CrashLogger {

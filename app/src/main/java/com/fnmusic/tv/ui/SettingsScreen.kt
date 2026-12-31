@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -542,9 +543,18 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
                         modifier = Modifier.size(46.dp),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("飞牛音乐-osn", fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "领克 OSN 车机定制 · ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
+                            stringResource(R.string.app_name),
+                            fontSize = 17.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            stringResource(
+                                R.string.app_edition_subtitle,
+                                BuildConfig.VERSION_NAME,
+                                BuildConfig.VERSION_CODE,
+                            ),
                             color = FnColors.Muted,
                             fontSize = 10.sp,
                             lineHeight = 12.sp,

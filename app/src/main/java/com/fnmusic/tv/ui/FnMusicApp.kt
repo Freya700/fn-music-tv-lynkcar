@@ -60,6 +60,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -194,7 +195,12 @@ private fun BrandLoading() {
                 contentDescription = null,
                 modifier = Modifier.size(54.dp),
             )
-            Text("飞牛音乐-OSN", color = FnColors.Text, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+            Text(
+                stringResource(R.string.app_brand_title),
+                color = FnColors.Text,
+                fontSize = 44.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
         Spacer(Modifier.height(12.dp))
         Text("正在载入", color = FnColors.Muted, fontSize = 24.sp)
