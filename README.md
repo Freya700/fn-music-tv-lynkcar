@@ -39,14 +39,14 @@
 
 ## 下载安装
 
-> **1.1.17 安装前必须卸载旧 App。**
+> **1.1.17 首次切换统一包名时，需要卸载原 App 后安装。**
 >
-> 车机版包名已统一为 `com.trimcar.music`，与旧版 `com.trim.music`、`com.fnmusic.tv.lynkcar` 都不同，无法覆盖安装。请先卸载旧 App，再安装 `fn-music-car-1.1.17.apk`；卸载会清除旧 App 的登录状态和设置。
+> 车机版包名已统一为 `com.trimcar.music`，与旧版 `com.trim.music`、`com.fnmusic.tv.lynkcar` 都不同。1.1.18 保持统一包名，已安装 1.1.17 统一车机版的用户可以直接覆盖升级；仍在旧版小八兼容包或旧主包的用户，需要先卸载原 App 后安装。卸载会清除旧 App 的登录状态和设置。
 
-- [统一车机版 1.1.17 Release](https://github.com/Freya700/fn-music-tv-lynkcar/releases/tag/v1.1.17-car)
-- [fn-music-car-1.1.17.apk](https://github.com/Freya700/fn-music-tv-lynkcar/releases/download/v1.1.17-car/fn-music-car-1.1.17.apk)
+- [飞牛音乐车机版 1.1.18 Release](https://github.com/Freya700/fn-music-tv-lynkcar/releases/tag/v1.1.18-car)
+- [fn-music-car-1.1.18.apk](https://github.com/Freya700/fn-music-tv-lynkcar/releases/download/v1.1.18-car/fn-music-car-1.1.18.apk)
 
-旧 Release `v1.1.17-lynkcar` 中的小八兼容包和旧主包为历史双包版本，不再维护。
+旧 Release `v1.1.17-lynkcar` 中的小八兼容包和旧主包为历史双包版本，不再维护；1.1.17 统一车机版仍可在 `v1.1.17-car` 查看。
 
 ## 构建车机版
 
@@ -56,7 +56,7 @@
 ./gradlew :app:assembleSideloadDebug
 ```
 
-产物位于 `app/build/outputs/apk/sideload/debug/`，当前版本交付文件名为 `fn-music-car-1.1.17.apk`。
+产物位于 `app/build/outputs/apk/sideload/debug/`，当前版本交付文件名为 `fn-music-car-1.1.18.apk`。
 
 ## 原作者与致谢
 
