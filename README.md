@@ -20,7 +20,7 @@
 
 ## 界面预览
 
-> 以下为按当前版本实际布局绘制的 1024×640 界面预览图（2560×1600 @ 400dpi 车机横屏比例），实际显示效果以真机为准。
+> 以下为按 1.1.18 当前版本界面布局生成的 1024×640 界面预览图（2560×1600 @ 400dpi 车机横屏比例），实际显示效果以真机为准。
 
 | 首页 | 我的 |
 | --- | --- |
@@ -34,8 +34,8 @@
 | --- | --- |
 | ![播放器大海报模式](docs/screenshots/05-player-poster.png) | ![设置](docs/screenshots/06-settings.png) |
 
-<p align="center"><strong>设置 · 关于（原版作者 / 领克车机版双栏署名）</strong></p>
-<p align="center"><img src="docs/screenshots/07-about.png" alt="设置 · 关于"></p>
+<p align="center"><strong>设置 · 关于（飞牛音乐车机版 1.1.18 / 原版作者与领克车机版署名）</strong></p>
+<p align="center"><img src="docs/screenshots/07-about.png" alt="设置 · 关于（飞牛音乐车机版 1.1.18，原版作者与领克车机版署名）"></p>
 
 ## 下载安装
 
