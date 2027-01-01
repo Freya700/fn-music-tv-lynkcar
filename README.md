@@ -15,12 +15,14 @@
 - **开机静默启动 + 自动播放**：监听 `BOOT_COMPLETED`，延迟拉起播放服务并恢复上次队列自动播放；使用最低重要性静音通道，不弹横幅通知。
 - **媒体通知**：中文环境下把 Media3 通知按钮标题覆盖为「上一首 / 播放 / 暂停 / 下一首」，避免小八桌面媒体条文字换行重叠；支持封面显示。
 - **首页**：随机漫游、收藏、最近播放、最近添加、歌单（全部歌单移到最后），最近播放来自 `play-history/list`。
+- **码率切换**：设置页和播放页可切换 `原码率 / 标准 192K / 省流 96K`，默认原码率；选择全局生效并沿用到后续歌曲，转码失败自动回退。
+- **播放列表**：打开后点击列表外任意区域收起；漫游和普通播放页共用同一全高抽屉，打开时自动收起底部控制栏和进度条。
 - **缓存**：封面/资料缓存档位 + 真实音频缓存（Media3 `SimpleCache`，500 MB / 1 GB / 2 GB / 5 GB 可选，LRU 淘汰）。
 - **应用信息**：名称「飞牛音乐车机版」、粉色图标，设置页「关于」展示原作者、车机版信息与当前版本；关闭上游自更新。
 
 ## 界面预览
 
-> 以下为按 1.1.18 当前版本界面布局生成的 1024×640 界面预览图（2560×1600 @ 400dpi 车机横屏比例），实际显示效果以真机为准。
+> 以下为按 1.1.18 版本界面布局生成的 1024×640 界面预览图（2560×1600 @ 400dpi 车机横屏比例），实际显示效果以真机为准。
 
 | 首页 | 我的 |
 | --- | --- |
@@ -41,10 +43,10 @@
 
 > **1.1.17 首次切换统一包名时，需要卸载原 App 后安装。**
 >
-> 车机版包名已统一为 `com.trimcar.music`，与旧版 `com.trim.music`、`com.fnmusic.tv.lynkcar` 都不同。1.1.18 保持统一包名，已安装 1.1.17 统一车机版的用户可以直接覆盖升级；仍在旧版小八兼容包或旧主包的用户，需要先卸载原 App 后安装。卸载会清除旧 App 的登录状态和设置。
+> 车机版包名已统一为 `com.trimcar.music`，与旧版 `com.trim.music`、`com.fnmusic.tv.lynkcar` 都不同。1.1.19 保持统一包名，已安装 1.1.17 或 1.1.18 统一车机版的用户可以直接覆盖升级；仍在旧版小八兼容包或旧主包的用户，需要先卸载原 App 后安装。卸载会清除旧 App 的登录状态和设置。
 
-- [飞牛音乐车机版 1.1.18 Release](https://github.com/Freya700/fn-music-tv-lynkcar/releases/tag/v1.1.18-car)
-- [fn-music-car-1.1.18.apk](https://github.com/Freya700/fn-music-tv-lynkcar/releases/download/v1.1.18-car/fn-music-car-1.1.18.apk)
+- [飞牛音乐车机版 1.1.19 Release](https://github.com/Freya700/fn-music-tv-lynkcar/releases/tag/v1.1.19-car)
+- [fn-music-car-1.1.19.apk](https://github.com/Freya700/fn-music-tv-lynkcar/releases/download/v1.1.19-car/fn-music-car-1.1.19.apk)
 
 旧 Release `v1.1.17-lynkcar` 中的小八兼容包和旧主包为历史双包版本，不再维护；1.1.17 统一车机版仍可在 `v1.1.17-car` 查看。
 
@@ -56,7 +58,7 @@
 ./gradlew :app:assembleSideloadDebug
 ```
 
-产物位于 `app/build/outputs/apk/sideload/debug/`，当前版本交付文件名为 `fn-music-car-1.1.18.apk`。
+产物位于 `app/build/outputs/apk/sideload/debug/`，当前版本交付文件名为 `fn-music-car-1.1.19.apk`。
 
 ## 原作者与致谢
 
