@@ -1,6 +1,7 @@
 package com.fnmusic.tv.core.model.preferences
 
 import com.fnmusic.tv.core.model.PlayerStyle
+import com.fnmusic.tv.core.model.playback.PlaybackQuality
 
 enum class CacheBudget(val megabytes: Int) {
     Small(32), Medium(64), Default(128), Large(256);
@@ -19,6 +20,7 @@ data class AppPreferencesState(
     val cacheBudget: CacheBudget = CacheBudget.Default,
     val onlineLyricsMatchingEnabled: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.System,
+    val playbackQuality: PlaybackQuality = PlaybackQuality.Original,
 )
 
 data class CacheUsage(

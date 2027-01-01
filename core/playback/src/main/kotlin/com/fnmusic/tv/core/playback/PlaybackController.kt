@@ -19,6 +19,7 @@ import com.fnmusic.tv.core.model.Track
 import com.fnmusic.tv.core.model.playback.NowPlayingIdentity
 import com.fnmusic.tv.core.model.playback.PlayMode
 import com.fnmusic.tv.core.model.playback.PlaybackQueueItem
+import com.fnmusic.tv.core.model.playback.PlaybackQuality
 import com.fnmusic.tv.core.model.playback.QueueKind
 import com.fnmusic.tv.core.model.playback.QueuePageItem
 import com.fnmusic.tv.core.model.playback.QueuePageSegment
@@ -72,6 +73,7 @@ class PlaybackController(
     private val context: Context,
     private val sessionStore: PlaybackSessionStore,
     private val contentSource: PlaybackContentSource,
+    private val onPlaybackQualityUnavailable: (PlaybackQuality) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -113,6 +115,16 @@ class PlaybackController(
     private val queueProjector = PlaybackQueueProjector(MAX_QUEUE_ITEMS)
     private var forceNextPresentationProjection = false
     private val autoAdvanceGate = RoamAutoAdvanceGate()
+    private var playbackQuality = PlaybackQuality.Original
+    private var qualitySwitching = false
+    private var qualityError: String? = null
+    private var qualityReapplyPending = false
+    private var qualityJob: Job? = null
+    private var qualityToken = 0L
+    private var activeTranscodeGuid: String? = null
+    private var activeTranscodeQuality: PlaybackQuality? = null
+    private var heartbeatJob: Job? = null
+    private var lastHeartbeatPositionMs = 0L
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -126,6 +138,13 @@ class PlaybackController(
                     autoAdvanceGate.reset()
                     structuralSnapshot(player)
                 }
+            }
+            if (mediaItem == null) {
+                if (activeTranscodeGuid != null) {
+                    scope.launch { closeActiveTranscode() }
+                }
+            } else if (playbackQuality != PlaybackQuality.Original || activeTranscodeGuid != null) {
+                requestQualityApplication()
             }
         }
 
@@ -209,6 +228,7 @@ class PlaybackController(
                     restored = true
                     PlaybackTransportBridge.setOwnership(ownershipFor(queueKind))
                     project(player)
+                    requestQualityApplication()
                     return@addListener
                 }
                 scope.launch {
@@ -224,6 +244,7 @@ class PlaybackController(
                     restoreQueue(player, account?.queueJson, account?.frozenQueueJson)
                     PlaybackTransportBridge.setOwnership(ownershipFor(queueKind))
                     project(player)
+                    requestQualityApplication()
                 }
             },
             ContextCompat.getMainExecutor(context),
@@ -279,6 +300,7 @@ class PlaybackController(
         player.prepare()
         if (autoPlay) player.play() else player.pause()
         PlaybackTransportBridge.setOwnership(PlaybackTransportOwnership.Normal)
+        requestQualityApplication()
         project(player)
         val transition = structuralSnapshot(player)
         if (restoreShuffle) {
@@ -586,6 +608,207 @@ class PlaybackController(
         )
     }
 
+    fun setPlaybackQuality(quality: PlaybackQuality) {
+        if (playbackQuality != quality) {
+            playbackQuality = quality
+            _state.value = _state.value.copy(playbackQuality = quality)
+        }
+        requestQualityApplication(force = quality == PlaybackQuality.Original)
+    }
+
+    fun clearQualityError() {
+        if (qualityError == null) return
+        qualityError = null
+        _state.value = _state.value.copy(qualityError = null)
+    }
+
+    private fun requestQualityApplication(force: Boolean = false) {
+        val player = controller ?: return
+        val item = player.currentMediaItem ?: return
+        if (item.mediaId.isBlank()) return
+        if (qualitySwitching) {
+            qualityReapplyPending = true
+            return
+        }
+        val target = playbackQuality
+        if (!force && isQualityApplied(item, target)) return
+        val token = ++qualityToken
+        qualitySwitching = true
+        qualityReapplyPending = false
+        _state.value = _state.value.copy(qualitySwitching = true)
+        qualityJob = scope.launch {
+            try {
+                applyQualityToCurrent(player, item.mediaId, target)
+            } catch (cause: CancellationException) {
+                throw cause
+            } catch (cause: Throwable) {
+                qualityError = qualityFailureMessage(cause)
+                _state.value = _state.value.copy(qualityError = qualityError)
+                if (playbackQuality == target) {
+                    onPlaybackQualityUnavailable(target)
+                }
+            } finally {
+                if (token == qualityToken) {
+                    qualityJob = null
+                    qualitySwitching = false
+                    _state.value = _state.value.copy(qualitySwitching = false)
+                    if (qualityReapplyPending) {
+                        qualityReapplyPending = false
+                        requestQualityApplication()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isQualityApplied(item: MediaItem, target: PlaybackQuality): Boolean =
+        if (target == PlaybackQuality.Original) {
+            !isHlsMediaItem(item) && activeTranscodeGuid == null
+        } else {
+            isHlsMediaItem(item) &&
+                activeTranscodeGuid == item.mediaId &&
+                activeTranscodeQuality == target
+        }
+
+    private suspend fun applyQualityToCurrent(
+        player: MediaController,
+        trackGuid: String,
+        target: PlaybackQuality,
+    ) {
+        val current = player.currentMediaItem ?: return
+        if (current.mediaId != trackGuid) return
+        if (target == PlaybackQuality.Original) {
+            val position = player.currentPosition.coerceAtLeast(0)
+            val wasPlaying = player.playWhenReady
+            player.pause()
+            closeActiveTranscode()
+            normalizeQueueHlsToDirect(player)
+            val index = player.currentMediaItemIndex.coerceAtLeast(0)
+            player.seekTo(index, position)
+            player.prepare()
+            if (wasPlaying) player.play() else player.pause()
+            return
+        }
+
+        val hlsUrl = contentSource.startTranscode(trackGuid, target)
+        if (player.currentMediaItem?.mediaId != trackGuid) {
+            runCatching { contentSource.transcodeQuit(trackGuid) }
+            return
+        }
+        val position = player.currentPosition.coerceAtLeast(0)
+        val wasPlaying = player.playWhenReady
+        player.pause()
+        val item = player.currentMediaItem ?: return
+        val index = player.currentMediaItemIndex
+        player.replaceMediaItem(index, item.buildUpon().setUri(hlsUrl).build())
+        player.seekTo(index, position)
+        player.prepare()
+        if (wasPlaying) player.play() else player.pause()
+        normalizeNonCurrentHlsToDirect(player)
+        val previousGuid = activeTranscodeGuid
+        activeTranscodeGuid = trackGuid
+        activeTranscodeQuality = target
+        stopHeartbeat()
+        startHeartbeat(trackGuid)
+        if (previousGuid != null && previousGuid != trackGuid) {
+            runCatching { contentSource.transcodeQuit(previousGuid) }
+        }
+    }
+
+    private fun isHlsMediaItem(item: MediaItem?): Boolean {
+        val uri = item?.localConfiguration?.uri ?: return false
+        return uri.encodedPath?.endsWith(".m3u8", ignoreCase = true) == true
+    }
+
+    private fun directUriFor(trackGuid: String): String? =
+        runCatching { contentSource.directStreamUrl(trackGuid) }.getOrNull()
+
+    private fun normalizeQueueHlsToDirect(player: MediaController) {
+        val hlsIds = List(player.mediaItemCount) { index ->
+            player.getMediaItemAt(index)
+        }.filter(::isHlsMediaItem).map(MediaItem::mediaId)
+        for (mediaId in hlsIds) {
+            val index = (0 until player.mediaItemCount).firstOrNull { position ->
+                player.getMediaItemAt(position).mediaId == mediaId
+            } ?: continue
+            val direct = directUriFor(mediaId) ?: continue
+            val item = player.getMediaItemAt(index)
+            player.replaceMediaItem(index, item.buildUpon().setUri(direct).build())
+        }
+    }
+
+    private fun normalizeNonCurrentHlsToDirect(player: MediaController) {
+        val currentIndex = player.currentMediaItemIndex
+        val hlsIds = List(player.mediaItemCount) { index ->
+            player.getMediaItemAt(index)
+        }.filterIndexed { index, item -> index != currentIndex && isHlsMediaItem(item) }
+            .map(MediaItem::mediaId)
+        for (mediaId in hlsIds) {
+            val index = (0 until player.mediaItemCount).firstOrNull { position ->
+                player.getMediaItemAt(position).mediaId == mediaId
+            } ?: continue
+            val direct = directUriFor(mediaId) ?: continue
+            val item = player.getMediaItemAt(index)
+            player.replaceMediaItem(index, item.buildUpon().setUri(direct).build())
+        }
+    }
+
+    private fun startHeartbeat(trackGuid: String) {
+        stopHeartbeat()
+        lastHeartbeatPositionMs = 0L
+        heartbeatJob = scope.launch {
+            while (isActive) {
+                delay(10_000)
+                if (activeTranscodeGuid != trackGuid) break
+                val player = controller ?: break
+                if (player.currentMediaItem?.mediaId != trackGuid) break
+                val position = maxOf(
+                    player.currentPosition.coerceAtLeast(0L),
+                    lastHeartbeatPositionMs + 1L,
+                )
+                lastHeartbeatPositionMs = position
+                runCatching { contentSource.transcodeHeartbeat(trackGuid, position) }
+            }
+        }
+    }
+
+    private fun stopHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+    }
+
+    private suspend fun closeActiveTranscode() {
+        stopHeartbeat()
+        val trackGuid = activeTranscodeGuid ?: return
+        activeTranscodeGuid = null
+        activeTranscodeQuality = null
+        lastHeartbeatPositionMs = 0L
+        runCatching { contentSource.transcodeQuit(trackGuid) }
+    }
+
+    private fun cancelQualityWork() {
+        qualityToken++
+        qualityJob?.cancel()
+        qualityJob = null
+        qualitySwitching = false
+        qualityReapplyPending = false
+        qualityError = null
+        stopHeartbeat()
+        val trackGuid = activeTranscodeGuid
+        activeTranscodeGuid = null
+        activeTranscodeQuality = null
+        lastHeartbeatPositionMs = 0L
+        if (trackGuid != null) {
+            scope.launch { runCatching { contentSource.transcodeQuit(trackGuid) } }
+        }
+    }
+
+    private fun qualityFailureMessage(cause: Throwable): String = when ((cause as? AppException)?.error) {
+        AppError.TranscodeUnavailable -> "当前服务器不支持所选码率"
+        AppError.NetworkUnavailable -> "码率切换失败：网络不可用"
+        else -> "码率切换失败"
+    }
+
     private fun requestShuffleActivation(
         player: MediaController,
         order: List<String>,
@@ -729,6 +952,7 @@ class PlaybackController(
     fun clearSession(): PlaybackTransition? {
         val namespace = currentNamespace
         beginStructuralTransition()
+        cancelQualityWork()
         controller?.run {
             stop()
             clearMediaItems()
@@ -761,7 +985,7 @@ class PlaybackController(
         }
         PlaybackTransportBridge.setOwnership(PlaybackTransportOwnership.Restoring)
         queueProjector.clear()
-        _state.value = PlaybackUiState(connected = controller != null)
+        _state.value = PlaybackUiState(connected = controller != null, playbackQuality = playbackQuality)
         _progress.value = PlaybackProgressState()
         return transition
     }
@@ -773,11 +997,13 @@ class PlaybackController(
     fun disconnect() {
         controller?.let { checkpointSnapshot(it, force = true) }
         beginStructuralTransition()
+        cancelQualityWork()
         releaseController()
     }
 
     suspend fun stopForAppExit() {
         beginStructuralTransition()
+        cancelQualityWork()
         val player = controller
         try {
             player?.pause()
@@ -793,6 +1019,7 @@ class PlaybackController(
     }
 
     private fun releaseController() {
+        cancelQualityWork()
         ticker?.cancel()
         ticker = null
         controller?.removeListener(listener)
@@ -800,7 +1027,7 @@ class PlaybackController(
         controller = null
         PlaybackTransportBridge.unregister()
         queueProjector.clear()
-        _state.value = PlaybackUiState()
+        _state.value = PlaybackUiState(playbackQuality = playbackQuality)
         _progress.value = PlaybackProgressState()
     }
 
@@ -879,6 +1106,9 @@ class PlaybackController(
             },
             queueError = queueError,
             canRetryQueue = failedDirection != null && queueWindow?.invalidated == false,
+            playbackQuality = playbackQuality,
+            qualitySwitching = qualitySwitching,
+            qualityError = qualityError,
         )
         updateProgress(player)
         maybeLoadQueueEdge(player)
@@ -1083,6 +1313,7 @@ class PlaybackController(
         player.shuffleModeEnabled = false
         player.prepare()
         if (autoPlay) player.play() else player.pause()
+        requestQualityApplication()
         project(player)
     }
 
@@ -1097,6 +1328,7 @@ class PlaybackController(
         player.shuffleModeEnabled = false
         player.prepare()
         if (autoPlay) player.play() else player.pause()
+        requestQualityApplication()
         project(player)
     }
 
@@ -1162,6 +1394,7 @@ class PlaybackController(
     }
 
     private fun resetActiveSessionForRebind(player: MediaController?) {
+        cancelQualityWork()
         player?.run {
             stop()
             clearMediaItems()
@@ -1181,7 +1414,7 @@ class PlaybackController(
         failedRoamDirection = null
         lastPresentationKey = null
         queueProjector.clear()
-        _state.value = PlaybackUiState(connected = player != null)
+        _state.value = PlaybackUiState(connected = player != null, playbackQuality = playbackQuality)
         _progress.value = PlaybackProgressState()
     }
 
@@ -1309,6 +1542,12 @@ class PlaybackController(
 
     suspend fun flushPlaybackSnapshot() = snapshotCommitTracker.flush()
 
+    private fun snapshotItem(item: MediaItem): MediaItem {
+        if (!isHlsMediaItem(item)) return item
+        val direct = directUriFor(item.mediaId) ?: return item
+        return item.buildUpon().setUri(direct).build()
+    }
+
     private fun captureSnapshot(
         player: Player,
         revision: Long,
@@ -1317,7 +1556,9 @@ class PlaybackController(
     ): PlaybackSnapshot = PlaybackSnapshot(
         generation = generation,
         revision = revision,
-        items = List(player.mediaItemCount.coerceAtMost(MAX_QUEUE_ITEMS)) { index -> player.getMediaItemAt(index) },
+        items = List(player.mediaItemCount.coerceAtMost(MAX_QUEUE_ITEMS)) { index ->
+            snapshotItem(player.getMediaItemAt(index))
+        },
         index = player.currentMediaItemIndex.coerceAtLeast(0),
         positionMs = player.currentPosition.coerceAtLeast(0),
         source = queueSource,

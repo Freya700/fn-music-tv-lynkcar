@@ -167,4 +167,10 @@ data class RoamNodeDto(val roamId: String, val track: TrackDto) {
 data class TranscodeResultDto(
     val status: String? = null,
     val url: String? = null,
+    val errmsg: String? = null,
 )
+
+@Serializable data class TranscodeOutputDto(val codec: String, val bitrate: Int, val channel: Int)
+@Serializable data class TranscodeStartRequest(val guid: String, val output: TranscodeOutputDto)
+@Serializable data class TranscodeHeartbeatRequest(val guid: String, val timestamp: Double)
+@Serializable data class TranscodeQuitRequest(val guid: String)

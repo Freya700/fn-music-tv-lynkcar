@@ -787,6 +787,7 @@ private fun PlayerControlHarness(
     val favoriteFocus = remember { FocusRequester() }
     val modeFocus = remember { FocusRequester() }
     val queueFocus = remember { FocusRequester() }
+    val qualityFocus = remember { FocusRequester() }
     val exitRoamFocus = remember { FocusRequester() }
     val statusRetryFocus = remember { FocusRequester() }
     var playMode by remember { mutableStateOf(PlayMode.Sequence) }
@@ -813,6 +814,7 @@ private fun PlayerControlHarness(
             favoriteFocus = favoriteFocus,
             modeFocus = modeFocus,
             queueFocus = queueFocus,
+            qualityFocus = qualityFocus,
             exitRoamFocus = exitRoamFocus,
             statusRetryFocus = statusRetryFocus,
             statusRetryAvailable = false,
@@ -820,6 +822,9 @@ private fun PlayerControlHarness(
             favorite = favorite,
             favoriteEnabled = true,
             queueCount = 5,
+            qualityLabel = "原码率",
+            qualitySwitching = false,
+            onCyclePlaybackQuality = {},
             onInteraction = onInteraction,
             onSeek = onSeek,
             onPrevious = {},
@@ -851,6 +856,7 @@ private fun PlayerRetryHarness(
     val favoriteFocus = remember { FocusRequester() }
     val modeFocus = remember { FocusRequester() }
     val queueFocus = remember { FocusRequester() }
+    val qualityFocus = remember { FocusRequester() }
     val exitRoamFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     var retryVisible by remember { mutableStateOf(true) }
@@ -884,6 +890,7 @@ private fun PlayerRetryHarness(
             favoriteFocus = favoriteFocus,
             modeFocus = modeFocus,
             queueFocus = queueFocus,
+            qualityFocus = qualityFocus,
             exitRoamFocus = exitRoamFocus,
             statusRetryFocus = retryFocus,
             statusRetryAvailable = true,
@@ -891,6 +898,9 @@ private fun PlayerRetryHarness(
             favorite = false,
             favoriteEnabled = true,
             queueCount = 5,
+            qualityLabel = "原码率",
+            qualitySwitching = false,
+            onCyclePlaybackQuality = {},
             onInteraction = onInteraction,
             onSeek = {},
             onPrevious = {},

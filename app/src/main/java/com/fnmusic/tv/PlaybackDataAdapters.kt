@@ -6,6 +6,7 @@ import com.fnmusic.tv.core.model.Page
 import com.fnmusic.tv.core.model.PlaybackTrack
 import com.fnmusic.tv.core.model.RoamWindow
 import com.fnmusic.tv.core.model.Track
+import com.fnmusic.tv.core.model.playback.PlaybackQuality
 import com.fnmusic.tv.core.model.playback.QueueSource
 import com.fnmusic.tv.core.playback.PlaybackContentSource
 import com.fnmusic.tv.core.playback.PlaybackSessionStore
@@ -43,4 +44,18 @@ internal class RepositoryPlaybackContentSource(
     override suspend fun nextRoam(roamId: String): RoamWindow = repository.nextRoam(roamId)
 
     override suspend fun previousRoam(roamId: String): RoamWindow = repository.previousRoam(roamId)
+
+    override suspend fun startTranscode(trackGuid: String, quality: PlaybackQuality): String =
+        repository.startTranscode(trackGuid, quality)
+
+    override fun directStreamUrl(trackGuid: String): String =
+        repository.directStreamUrl(trackGuid)
+
+    override suspend fun transcodeHeartbeat(trackGuid: String, positionMs: Long) {
+        repository.transcodeHeartbeat(trackGuid, positionMs)
+    }
+
+    override suspend fun transcodeQuit(trackGuid: String) {
+        repository.transcodeQuit(trackGuid)
+    }
 }

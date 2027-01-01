@@ -7,6 +7,7 @@ import com.fnmusic.tv.core.model.AppError
 import com.fnmusic.tv.core.model.playback.NowPlayingIdentity
 import com.fnmusic.tv.core.model.playback.PlayMode
 import com.fnmusic.tv.core.model.playback.PlaybackQueueItem
+import com.fnmusic.tv.core.model.playback.PlaybackQuality
 import com.fnmusic.tv.core.model.playback.QueueKind
 
 data class PlaybackUiState(
@@ -38,6 +39,9 @@ data class PlaybackUiState(
     val error: PlaybackFailure? = null,
     val queueError: String? = null,
     val canRetryQueue: Boolean = false,
+    val playbackQuality: PlaybackQuality = PlaybackQuality.Original,
+    val qualitySwitching: Boolean = false,
+    val qualityError: String? = null,
 )
 
 data class PlaybackFailure(

@@ -119,6 +119,23 @@ class TrimMusicApi(
 
     fun streamUrl(guid: String) = server.resolveApi("track/stream").newBuilder().addQueryParameter("guid", guid).build()
 
+    suspend fun transcode(guid: String, output: TranscodeOutputDto): TranscodeResultDto =
+        post("track/transcode", TranscodeStartRequest(guid, output))
+
+    suspend fun transcodeHeartbeat(guid: String, positionMs: Long) {
+        postUnit(
+            "track/transcode/heartbeat",
+            TranscodeHeartbeatRequest(guid, positionMs.coerceAtLeast(0L) / 1000.0),
+        )
+    }
+
+    suspend fun transcodeQuit(guid: String) {
+        postUnit("track/transcode/quit", TranscodeQuitRequest(guid))
+    }
+
+    fun hlsStreamUrl(guid: String): String =
+        server.resolveApi("track/hls/$guid/preset.m3u8").toString()
+
     fun coverUrl(coverId: String, size: Int?) = server.resolveApi("static/cover").newBuilder()
         .addQueryParameter("coverId", coverId)
         .apply { if (size != null) addQueryParameter("size", size.toString()) }

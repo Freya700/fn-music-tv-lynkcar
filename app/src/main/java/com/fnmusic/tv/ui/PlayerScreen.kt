@@ -281,12 +281,14 @@ internal fun ImmersivePlayer(
     val modeFocus = remember { FocusRequester() }
     val favoriteFocus = remember { FocusRequester() }
     val queueFocus = remember { FocusRequester() }
+    val qualityFocus = remember { FocusRequester() }
     val exitRoamFocus = remember { FocusRequester() }
     val statusRetryFocus = remember { FocusRequester() }
     val context = LocalContext.current
     val roaming = playback.queueKind == QueueKind.Roam
     val playbackProgress = container.playbackController.progress.collectAsStateWithLifecycle()
     val actionScope = rememberCoroutineScope()
+    val currentQuality = preferences.playbackQuality
     fun revealControls() {
         controlsVisible = true
         interactionEpoch++
@@ -328,6 +330,11 @@ internal fun ImmersivePlayer(
         canRetryPresentation = presentation.canRetry,
         playbackError = playback.error?.displayName,
     )?.retry != null
+    LaunchedEffect(playback.qualityError) {
+        val message = playback.qualityError ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        container.playbackController.clearQualityError()
+    }
     LaunchedEffect(interactionEpoch, controlsVisible, queueVisible) {
         if (controlsVisible && !queueVisible) {
             delay(5_000)
@@ -431,6 +438,7 @@ internal fun ImmersivePlayer(
                     favoriteFocus = favoriteFocus,
                     modeFocus = modeFocus,
                     queueFocus = queueFocus,
+                    qualityFocus = qualityFocus,
                     exitRoamFocus = exitRoamFocus,
                     statusRetryFocus = statusRetryFocus,
                     statusRetryAvailable = statusRetryAvailable,
@@ -438,6 +446,18 @@ internal fun ImmersivePlayer(
                     favorite = currentFavorite,
                     favoriteEnabled = playback.mediaId.isNotBlank() && !favoritePending,
                     queueCount = playback.loadedPlayableCount,
+                    qualityLabel = playbackQualityLabel(currentQuality),
+                    qualitySwitching = playback.qualitySwitching,
+                    onCyclePlaybackQuality = {
+                        val nextQuality = currentQuality.next()
+                        container.playbackController.clearQualityError()
+                        container.appPreferences.setPlaybackQuality(nextQuality)
+                        Toast.makeText(
+                            context,
+                            "正在切换码率：${playbackQualityLabel(nextQuality)}",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
                     onInteraction = ::revealControls,
                     onSeek = container.playbackController::seekBy,
                     onPrevious = {
@@ -1497,6 +1517,7 @@ internal fun PlayerControlOverlay(
     favoriteFocus: FocusRequester,
     modeFocus: FocusRequester,
     queueFocus: FocusRequester,
+    qualityFocus: FocusRequester,
     exitRoamFocus: FocusRequester,
     statusRetryFocus: FocusRequester,
     statusRetryAvailable: Boolean,
@@ -1504,6 +1525,9 @@ internal fun PlayerControlOverlay(
     favorite: Boolean,
     favoriteEnabled: Boolean,
     queueCount: Int,
+    qualityLabel: String,
+    qualitySwitching: Boolean,
+    onCyclePlaybackQuality: () -> Unit,
     onInteraction: () -> Unit,
     onSeek: (Long) -> Unit,
     onPrevious: () -> Unit,
@@ -1715,11 +1739,25 @@ internal fun PlayerControlOverlay(
                         roaming -> playFocus
                         else -> modeFocus
                     },
+                    rightFocus = qualityFocus,
                     emphasized = roaming && roamPlaylistVisible,
                     onFocus = onInteraction,
                     onClick = {
                         onInteraction()
                         if (roaming) onToggleRoamPlaylist() else onOpenQueue()
+                    },
+                )
+                PlayerSideActionButton(
+                    label = if (qualitySwitching) "切换中" else qualityLabel,
+                    description = "码率：$qualityLabel，点击切换",
+                    focusRequester = qualityFocus,
+                    upFocus = progressFocus,
+                    leftFocus = queueFocus,
+                    rightFocus = FocusRequester.Cancel,
+                    onFocus = onInteraction,
+                    onClick = {
+                        onInteraction()
+                        if (!qualitySwitching) onCyclePlaybackQuality()
                     },
                 )
             }

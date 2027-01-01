@@ -7,6 +7,7 @@ import com.fnmusic.tv.core.data.local.LocalStore
 import com.fnmusic.tv.core.model.PlayerStyle
 import com.fnmusic.tv.core.model.preferences.CacheBudget
 import com.fnmusic.tv.core.model.preferences.ThemeMode
+import com.fnmusic.tv.core.model.playback.PlaybackQuality
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -79,5 +80,20 @@ class AppPreferencesTest {
         preferences.bindNamespace("server:user")
 
         assertEquals(ThemeMode.Light, preferences.state.value.themeMode)
+    }
+
+    @Test fun `playback quality defaults to original and persists across account binding`() = runBlocking {
+        val preferences = AppPreferences(context, localStore)
+        assertEquals(PlaybackQuality.Original, preferences.state.value.playbackQuality)
+
+        preferences.setPlaybackQuality(PlaybackQuality.Low)
+        preferences.bindNamespace("server:user")
+
+        assertEquals(PlaybackQuality.Low, preferences.state.value.playbackQuality)
+        assertEquals(
+            PlaybackQuality.Low.name,
+            context.getSharedPreferences("app_preferences", Context.MODE_PRIVATE)
+                .getString("playback_quality", null),
+        )
     }
 }

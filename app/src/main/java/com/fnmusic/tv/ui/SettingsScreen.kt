@@ -1,5 +1,6 @@
 package com.fnmusic.tv.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -59,6 +60,7 @@ import com.fnmusic.tv.core.model.PlayerStyle
 import com.fnmusic.tv.core.model.preferences.CacheBudget
 import com.fnmusic.tv.core.model.preferences.CacheUsage
 import com.fnmusic.tv.core.model.preferences.ThemeMode
+import com.fnmusic.tv.core.model.playback.PlaybackQuality
 import com.fnmusic.tv.core.playback.AudioDiskCache
 import com.fnmusic.tv.update.UpdateCheckSource
 import com.fnmusic.tv.update.UpdateUiState
@@ -73,6 +75,7 @@ private val BrandPink = Color(0xFFFF2F8E)
 internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
     val preferences by container.appPreferences.state.collectAsStateWithLifecycle()
     val updateState by container.updateController.state.collectAsStateWithLifecycle()
+    val playback by container.playbackController.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = LocalLibraryRetainedState.current.scope
     val coverStyleFocus = remember { FocusRequester() }
@@ -85,6 +88,7 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
     val bootAutoPlayFocus = remember { FocusRequester() }
     val densityFocuses = remember { List(5) { FocusRequester() } }
     val themeFocuses = remember { List(ThemeMode.entries.size) { FocusRequester() } }
+    val qualityFocuses = remember { List(PlaybackQuality.entries.size) { FocusRequester() } }
     val testBootFocus = remember { FocusRequester() }
     val updateFocus = remember { FocusRequester() }
     var usage by remember { mutableStateOf(CacheUsage(artworkBytes = 0, indexBytes = 0)) }
@@ -112,7 +116,13 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
         container.musicRepository.applyArtworkBudget()
         refreshUsage()
     }
+    LaunchedEffect(playback.qualityError) {
+        val message = playback.qualityError ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        container.playbackController.clearQualityError()
+    }
     val selectedThemeIndex = ThemeMode.entries.indexOf(preferences.themeMode)
+    val selectedQualityIndex = PlaybackQuality.entries.indexOf(preferences.playbackQuality).coerceAtLeast(0)
     LaunchedEffect(Unit) {
         yield()
         runCatching { themeFocuses.getOrNull(selectedThemeIndex)?.requestFocus() ?: coverStyleFocus.requestFocus() }
@@ -213,7 +223,7 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
                             .focusProperties {
                                 left = FocusRequester.Cancel
                                 right = posterStyleFocus
-                                down = onlineLyricsFocus
+                                down = qualityFocuses[selectedQualityIndex]
                             }
                             .focusRequester(coverStyleFocus),
                     )
@@ -226,10 +236,36 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
                             .focusProperties {
                                 left = coverStyleFocus
                                 right = FocusRequester.Cancel
-                                down = onlineLyricsFocus
+                                down = qualityFocuses[selectedQualityIndex]
                             }
                             .focusRequester(posterStyleFocus),
                     )
+                }
+                SettingsDivider()
+                SettingsRow(label = "码率", height = 65.dp) {
+                    PlaybackQuality.entries.forEachIndexed { index, quality ->
+                        SettingsChoiceButton(
+                            label = playbackQualityLabel(quality),
+                            selected = preferences.playbackQuality == quality,
+                            onClick = {
+                                container.playbackController.clearQualityError()
+                                container.appPreferences.setPlaybackQuality(quality)
+                            },
+                            modifier = Modifier
+                                .width(123.dp)
+                                .focusProperties {
+                                    up = if (preferences.playerStyle == PlayerStyle.Cover) {
+                                        coverStyleFocus
+                                    } else {
+                                        posterStyleFocus
+                                    }
+                                    down = onlineLyricsFocus
+                                    left = qualityFocuses.getOrNull(index - 1) ?: FocusRequester.Cancel
+                                    right = qualityFocuses.getOrNull(index + 1) ?: FocusRequester.Cancel
+                                }
+                                .focusRequester(qualityFocuses[index]),
+                        )
+                    }
                 }
                 SettingsDivider()
                 SettingsRow(label = "歌词", height = 65.dp) {
@@ -243,7 +279,7 @@ internal fun SettingsScreen(container: AuthenticatedAppDependencies) {
                         },
                         modifier = Modifier
                             .focusProperties {
-                                up = coverStyleFocus
+                                up = qualityFocuses[selectedQualityIndex]
                                 down = cacheFocuses.first()
                                 left = FocusRequester.Cancel
                                 right = FocusRequester.Cancel

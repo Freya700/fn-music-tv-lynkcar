@@ -9,6 +9,18 @@ sealed interface PlaybackSource {
 
 enum class HlsReason { CueTrack, DecoderFallback }
 
+enum class PlaybackQuality(
+    val transcodeCodec: String? = null,
+    val transcodeBitrateKbps: Int? = null,
+) {
+    Original,
+    Standard("opus", 192),
+    Low("opus", 96),
+}
+
+fun PlaybackQuality.next(): PlaybackQuality =
+    PlaybackQuality.entries[(ordinal + 1) % PlaybackQuality.entries.size]
+
 const val MAX_ACTIVE_QUEUE_ITEMS = 250
 const val DEFAULT_QUEUE_PAGE_SIZE = 50
 

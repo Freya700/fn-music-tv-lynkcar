@@ -4,6 +4,7 @@ import com.fnmusic.tv.core.model.Page
 import com.fnmusic.tv.core.model.PlaybackTrack
 import com.fnmusic.tv.core.model.RoamWindow
 import com.fnmusic.tv.core.model.Track
+import com.fnmusic.tv.core.model.playback.PlaybackQuality
 import com.fnmusic.tv.core.model.playback.QueueSource
 
 data class StoredPlaybackSession(
@@ -24,4 +25,8 @@ interface PlaybackContentSource {
     suspend fun startRoam(): RoamWindow?
     suspend fun nextRoam(roamId: String): RoamWindow
     suspend fun previousRoam(roamId: String): RoamWindow
+    suspend fun startTranscode(trackGuid: String, quality: PlaybackQuality): String
+    fun directStreamUrl(trackGuid: String): String
+    suspend fun transcodeHeartbeat(trackGuid: String, positionMs: Long)
+    suspend fun transcodeQuit(trackGuid: String)
 }

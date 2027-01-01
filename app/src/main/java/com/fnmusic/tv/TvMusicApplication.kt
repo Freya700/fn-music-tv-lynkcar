@@ -6,12 +6,17 @@ import com.fnmusic.tv.car.CrashLogger
 import com.fnmusic.tv.core.data.repository.SessionRepository
 import com.fnmusic.tv.core.data.repository.MusicRepository
 import com.fnmusic.tv.core.data.preferences.AppPreferences
+import com.fnmusic.tv.core.model.playback.PlaybackQuality
 import com.fnmusic.tv.core.playback.AudioDiskCache
 import com.fnmusic.tv.core.playback.PlaybackController
 import com.fnmusic.tv.core.data.local.LocalStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import com.fnmusic.tv.update.UpdateCoordinator
 
 class TvMusicApplication : Application() {
@@ -45,6 +50,11 @@ internal class AppContainer(private val application: Application) : AppUiDepende
         application,
         LocalPlaybackSessionStore(localStore),
         RepositoryPlaybackContentSource(musicRepository),
+        onPlaybackQualityUnavailable = { rejectedQuality ->
+            if (appPreferences.state.value.playbackQuality == rejectedQuality) {
+                appPreferences.setPlaybackQuality(PlaybackQuality.Original)
+            }
+        },
     )
     override val nowPlayingPresenter = NowPlayingPresenter(
         playbackController,
@@ -63,8 +73,18 @@ internal class AppContainer(private val application: Application) : AppUiDepende
         applicationScope = applicationScope,
     )
     override val authenticatedActions: AuthenticatedAppActions = coordinator
+    private var playbackRuntimeStarted = false
 
     fun startPlaybackRuntime() {
+        if (!playbackRuntimeStarted) {
+            playbackRuntimeStarted = true
+            applicationScope.launch {
+                appPreferences.state
+                    .map { it.playbackQuality }
+                    .distinctUntilChanged()
+                    .collect(playbackController::setPlaybackQuality)
+            }
+        }
         coordinator.start()
     }
 

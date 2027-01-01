@@ -12,6 +12,7 @@ import com.fnmusic.tv.core.data.api.SharedLibraryDto
 import com.fnmusic.tv.core.data.api.SortedPageListDto
 import com.fnmusic.tv.core.data.api.TrackDto
 import com.fnmusic.tv.core.data.api.TrackMetadataDto
+import com.fnmusic.tv.core.data.api.TranscodeOutputDto
 import com.fnmusic.tv.core.data.api.isRetryableRequestFailure
 import com.fnmusic.tv.core.data.local.CachedIndexEntity
 import com.fnmusic.tv.core.data.local.CachedLyricEntity
@@ -32,6 +33,7 @@ import com.fnmusic.tv.core.model.SearchResult
 import com.fnmusic.tv.core.model.SharedLibrary
 import com.fnmusic.tv.core.model.Track
 import com.fnmusic.tv.core.model.playback.QueueSource
+import com.fnmusic.tv.core.model.playback.PlaybackQuality
 import com.fnmusic.tv.core.model.preferences.CacheUsage
 import com.fnmusic.tv.core.lyrics.DefaultLyricsSources
 import com.fnmusic.tv.core.lyrics.LyricsMatchCoordinator
@@ -411,6 +413,36 @@ class MusicRepository internal constructor(
                 )
             }
             .toList()
+    }
+
+    suspend fun startTranscode(trackGuid: String, quality: PlaybackQuality): String {
+        val output = when (quality) {
+            PlaybackQuality.Original -> throw IllegalArgumentException("Original quality uses the direct stream")
+            PlaybackQuality.Standard,
+            PlaybackQuality.Low,
+            -> TranscodeOutputDto(
+                codec = requireNotNull(quality.transcodeCodec),
+                bitrate = requireNotNull(quality.transcodeBitrateKbps),
+                channel = 2,
+            )
+        }
+        val api = session.requireApi()
+        val result = api.transcode(trackGuid, output)
+        if (result.status != "success" && result.status != "ready") {
+            throw AppException(AppError.TranscodeUnavailable)
+        }
+        return api.hlsStreamUrl(trackGuid)
+    }
+
+    fun directStreamUrl(trackGuid: String): String =
+        session.requireApi().streamUrl(trackGuid).toString()
+
+    suspend fun transcodeHeartbeat(trackGuid: String, positionMs: Long) {
+        session.requireApi().transcodeHeartbeat(trackGuid, positionMs)
+    }
+
+    suspend fun transcodeQuit(trackGuid: String) {
+        session.requireApi().transcodeQuit(trackGuid)
     }
 
     suspend fun lyrics(trackGuid: String): Pair<LyricDocument?, SyncedLyrics?> =

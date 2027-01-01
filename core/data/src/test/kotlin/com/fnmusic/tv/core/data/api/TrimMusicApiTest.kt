@@ -101,6 +101,60 @@ class TrimMusicApiTest {
         assertEquals("raw-user-token", request.headers["Authorization"])
     }
 
+    @Test fun `transcode start heartbeat and quit use the documented requests`() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .body(
+                    """{"code":0,"msg":"success","data":{"status":"success","url":"/music/api/v1/track/hls/track-1/preset.m3u8"}}""",
+                )
+                .build(),
+        )
+        server.enqueue(
+            MockResponse.Builder().body("""{"code":0,"msg":"success","data":null}""").build(),
+        )
+        server.enqueue(
+            MockResponse.Builder().body("""{"code":0,"msg":"success","data":null}""").build(),
+        )
+        val api = api()
+
+        val result = api.transcode("track-1", TranscodeOutputDto("opus", 192, 2))
+        api.transcodeHeartbeat("track-1", 73_482L)
+        api.transcodeQuit("track-1")
+
+        assertEquals("success", result.status)
+        assertEquals(
+            server.url("/music/api/v1/track/hls/track-1/preset.m3u8").toString(),
+            api.hlsStreamUrl("track-1"),
+        )
+
+        val start = server.takeRequest()
+        assertEquals("POST", start.method)
+        assertEquals("/music/api/v1/track/transcode", start.target)
+        assertEquals("raw-user-token", start.headers["Authorization"])
+        val startBody = ApiDecoder.json.decodeFromString<TranscodeStartRequest>(
+            start.body?.utf8().orEmpty(),
+        )
+        assertEquals("track-1", startBody.guid)
+        assertEquals(TranscodeOutputDto("opus", 192, 2), startBody.output)
+
+        val heartbeat = server.takeRequest()
+        assertEquals("POST", heartbeat.method)
+        assertEquals("/music/api/v1/track/transcode/heartbeat", heartbeat.target)
+        val heartbeatBody = ApiDecoder.json.decodeFromString<TranscodeHeartbeatRequest>(
+            heartbeat.body?.utf8().orEmpty(),
+        )
+        assertEquals("track-1", heartbeatBody.guid)
+        assertEquals(73.482, heartbeatBody.timestamp, 0.0001)
+
+        val quit = server.takeRequest()
+        assertEquals("POST", quit.method)
+        assertEquals("/music/api/v1/track/transcode/quit", quit.target)
+        val quitBody = ApiDecoder.json.decodeFromString<TranscodeQuitRequest>(
+            quit.body?.utf8().orEmpty(),
+        )
+        assertEquals("track-1", quitBody.guid)
+    }
+
     @Test fun `favorite endpoints use documented paths payload and paging`() = runBlocking {
         server.enqueue(
             MockResponse.Builder()
