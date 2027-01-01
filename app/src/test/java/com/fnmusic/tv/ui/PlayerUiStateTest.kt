@@ -15,6 +15,7 @@ import com.fnmusic.tv.core.model.playback.PlayMode
 import com.fnmusic.tv.core.model.playback.PlaybackQueueItem
 import com.fnmusic.tv.core.model.playback.QueuePageItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -165,6 +166,13 @@ class PlayerUiStateTest {
             listOf("顺序播放", "随机播放", "单曲循环"),
             PlayMode.entries.map(::playModeLabel),
         )
+    }
+
+    @Test fun `opening the queue hides player controls in every playback mode`() {
+        assertTrue(shouldShowPlayerControls(controlsVisible = true, queueVisible = false))
+        assertFalse(shouldShowPlayerControls(controlsVisible = true, queueVisible = true))
+        assertFalse(shouldShowPlayerControls(controlsVisible = false, queueVisible = false))
+        assertFalse(shouldShowPlayerControls(controlsVisible = false, queueVisible = true))
     }
 
     @Test fun `lyric position advances between controller snapshots only while playing`() {

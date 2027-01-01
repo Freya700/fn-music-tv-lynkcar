@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,12 +26,12 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.fnmusic.tv.core.playback.PlaybackUiState
 import com.fnmusic.tv.core.model.playback.PlayMode
@@ -194,7 +195,7 @@ class PlayerOverlayFocusTest {
         composeRule.runOnIdle { assertEquals(37, removedQueueIndex.get()) }
     }
 
-    @Test fun roamingQueueUsesTheNormalTitleAndKeepsRoamSelectionReadOnly() {
+    @Test fun roamingQueueUsesTheNormalLayoutAndKeepsRoamSelectionReadOnly() {
         val selectedQueueIndex = AtomicInteger(-1)
         composeRule.setContent {
             FnMusicTheme {
@@ -210,7 +211,6 @@ class PlayerOverlayFocusTest {
                     onRemove = {},
                     onInteraction = {},
                     removalEnabled = false,
-                    bottomInset = 124.dp,
                 )
             }
         }
@@ -222,6 +222,82 @@ class PlayerOverlayFocusTest {
             .assertIsFocused()
             .performKeyInput { pressKey(Key.DirectionCenter) }
         composeRule.runOnIdle { assertEquals(37, selectedQueueIndex.get()) }
+    }
+
+    @Test fun queuePanelUsesTheSameFullHeightLayoutInNormalAndRoamingMode() {
+        val roaming = mutableStateOf(false)
+        val items = listOf(
+            PlaybackQueueItem("current", "Current", "Artist", queueIndex = 37, isCurrent = true),
+        )
+        composeRule.setContent {
+            FnMusicTheme {
+                PlaybackQueueOverlay(
+                    items = items,
+                    loadedCount = items.size,
+                    queueError = null,
+                    canRetry = false,
+                    onRetry = {},
+                    onSelect = {},
+                    onRemove = {},
+                    onInteraction = {},
+                    removalEnabled = !roaming.value,
+                )
+            }
+        }
+
+        val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val normalPanel = composeRule.onNodeWithTag(PlaybackQueuePanelTestTag)
+            .fetchSemanticsNode().boundsInRoot
+
+        assertEquals(root.top, normalPanel.top, 0.5f)
+        assertEquals(root.bottom, normalPanel.bottom, 0.5f)
+        assertEquals(root.right, normalPanel.right, 0.5f)
+
+        composeRule.runOnIdle { roaming.value = true }
+        composeRule.waitForIdle()
+
+        val roamingPanel = composeRule.onNodeWithTag(PlaybackQueuePanelTestTag)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(normalPanel, roamingPanel)
+    }
+
+    @Test fun queuePanelDismissesOnlyOnOutsideTap() {
+        val visible = mutableStateOf(true)
+        val items = listOf(
+            PlaybackQueueItem("current", "Current", "Artist", queueIndex = 37, isCurrent = true),
+        )
+        composeRule.setContent {
+            FnMusicTheme {
+                if (visible.value) {
+                    PlaybackQueueOverlay(
+                        items = items,
+                        loadedCount = items.size,
+                        queueError = null,
+                        canRetry = false,
+                        onRetry = {},
+                        onSelect = {},
+                        onRemove = {},
+                        onInteraction = {},
+                        onDismiss = { visible.value = false },
+                    )
+                }
+            }
+        }
+
+        val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val panel = composeRule.onNodeWithTag(PlaybackQueuePanelTestTag)
+            .fetchSemanticsNode().boundsInRoot
+        composeRule.onRoot().performTouchInput {
+            click(Offset(panel.left + 8f, panel.top + 8f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PlaybackQueuePanelTestTag).assertExists()
+
+        composeRule.onRoot().performTouchInput {
+            click(Offset(8f, root.center.y))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PlaybackQueuePanelTestTag).assertDoesNotExist()
     }
 
     @Test fun normalControlsTraverseAllActionsAndCycleEveryMode() {
@@ -265,7 +341,7 @@ class PlayerOverlayFocusTest {
         composeRule.runOnIdle { assertEquals(4, modeCycles.get()) }
     }
 
-    @Test fun roamingControlsHideNormalActionsAndReachExit() {
+    @Test fun roamingControlsUseTheNormalQueueActionAndReachExit() {
         val exits = AtomicInteger(0)
         renderControls(roaming = true, exits = exits)
 
@@ -273,13 +349,12 @@ class PlayerOverlayFocusTest {
             composeRule.onNodeWithContentDescription("播放模式：${playModeLabel(mode)}").assertDoesNotExist()
             composeRule.onNodeWithText(playModeLabel(mode)).assertDoesNotExist()
         }
-        composeRule.onNodeWithContentDescription("播放队列，共 5 首").assertDoesNotExist()
         composeRule.onNodeWithText("队列 5").assertDoesNotExist()
 
         val play = composeRule.onNodeWithContentDescription("播放")
         val previous = composeRule.onNodeWithContentDescription("上一首")
         val favorite = composeRule.onNodeWithContentDescription("收藏当前歌曲")
-        val playlist = composeRule.onNodeWithContentDescription("显示播放列表")
+        val playlist = composeRule.onNodeWithContentDescription("播放队列，共 5 首")
         val next = composeRule.onNodeWithContentDescription("下一首")
         val exit = composeRule.onNodeWithContentDescription("退出漫游")
         playlist.assertExists()
@@ -836,8 +911,6 @@ private fun PlayerControlHarness(
                 onCycleMode()
             },
             onOpenQueue = {},
-            roamPlaylistVisible = false,
-            onToggleRoamPlaylist = {},
             onExitRoam = onExitRoam,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -909,8 +982,6 @@ private fun PlayerRetryHarness(
             onToggleFavorite = {},
             onCyclePlayMode = {},
             onOpenQueue = {},
-            roamPlaylistVisible = false,
-            onToggleRoamPlaylist = {},
             onExitRoam = {},
             modifier = Modifier.align(Alignment.BottomCenter),
         )

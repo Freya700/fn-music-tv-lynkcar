@@ -95,6 +95,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -105,7 +106,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -340,7 +340,7 @@ internal fun ImmersivePlayer(
         container.playbackController.clearQualityError()
     }
     LaunchedEffect(interactionEpoch, controlsVisible, queueVisible) {
-        if (controlsVisible && !queueVisible) {
+        if (shouldShowPlayerControls(controlsVisible, queueVisible)) {
             delay(5_000)
             controlsVisible = false
         }
@@ -426,7 +426,7 @@ internal fun ImmersivePlayer(
             statusRetryReturnFocus = progressFocus,
             onStatusInteraction = ::revealControls,
         )
-        if (controlsVisible && (!queueVisible || roaming)) {
+        if (shouldShowPlayerControls(controlsVisible, queueVisible)) {
             PlaybackProgressValues(playbackProgress) { positionMs, durationMs ->
                 PlayerControlOverlay(
                     positionMs = positionMs,
@@ -502,16 +502,6 @@ internal fun ImmersivePlayer(
                             queueVisible = true
                         }
                     },
-                    roamPlaylistVisible = queueVisible,
-                    onToggleRoamPlaylist = {
-                        if (queueVisible) {
-                            queueVisible = false
-                        } else if (playback.queueItems.isEmpty()) {
-                            Toast.makeText(context, "当前播放列表为空", Toast.LENGTH_SHORT).show()
-                        } else {
-                            queueVisible = true
-                        }
-                    },
                     onExitRoam = onExitRoam,
                     modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f),
                 )
@@ -528,7 +518,6 @@ internal fun ImmersivePlayer(
                 onRemove = container.playbackController::removeQueueItem,
                 onInteraction = ::revealControls,
                 removalEnabled = !roaming,
-                bottomInset = if (roaming) 124.dp else 0.dp,
                 onDismiss = { queueVisible = false },
             )
         }
@@ -1256,6 +1245,8 @@ private fun SmoothLyricProgress(
     content(if (isPlaying) interpolatedPositionMs else snapshot.positionMs)
 }
 
+internal const val PlaybackQueuePanelTestTag = "playback-queue-panel"
+
 @Composable
 internal fun PlaybackQueueOverlay(
     items: List<PlaybackQueueItem>,
@@ -1269,7 +1260,6 @@ internal fun PlaybackQueueOverlay(
     title: String = "当前播放",
     selectionEnabled: Boolean = true,
     removalEnabled: Boolean = true,
-    bottomInset: Dp = 0.dp,
     onDismiss: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
@@ -1319,9 +1309,9 @@ internal fun PlaybackQueueOverlay(
         )
         Column(
             Modifier.fillMaxHeight().fillMaxWidth(0.43f).align(Alignment.CenterEnd)
+                .testTag(PlaybackQueuePanelTestTag)
                 .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .background(FnColors.Surface)
-                .padding(bottom = bottomInset)
                 .padding(horizontal = 24.dp, vertical = 28.dp),
         ) {
             Text("$title ($loadedCount)", fontSize = 25.sp, fontWeight = FontWeight.Bold)
@@ -1561,8 +1551,6 @@ internal fun PlayerControlOverlay(
     onToggleFavorite: () -> Unit,
     onCyclePlayMode: () -> Unit,
     onOpenQueue: () -> Unit,
-    roamPlaylistVisible: Boolean,
-    onToggleRoamPlaylist: () -> Unit,
     onExitRoam: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1752,11 +1740,7 @@ internal fun PlayerControlOverlay(
                 }
                 PlayerSideActionButton(
                     glyph = PlayerSideActionGlyph.Queue,
-                    description = if (roaming) {
-                        if (roamPlaylistVisible) "隐藏播放列表" else "显示播放列表"
-                    } else {
-                        "播放队列，共 $queueCount 首"
-                    },
+                    description = "播放队列，共 $queueCount 首",
                     focusRequester = queueFocus,
                     upFocus = progressFocus,
                     leftFocus = when {
@@ -1765,11 +1749,10 @@ internal fun PlayerControlOverlay(
                         else -> modeFocus
                     },
                     rightFocus = qualityFocus,
-                    emphasized = roaming && roamPlaylistVisible,
                     onFocus = onInteraction,
                     onClick = {
                         onInteraction()
-                        if (roaming) onToggleRoamPlaylist() else onOpenQueue()
+                        onOpenQueue()
                     },
                 )
                 PlayerSideActionButton(
@@ -1971,6 +1954,9 @@ private fun PlayerSideActionIcon(glyph: PlayerSideActionGlyph) {
         }
     }
 }
+
+internal fun shouldShowPlayerControls(controlsVisible: Boolean, queueVisible: Boolean): Boolean =
+    controlsVisible && !queueVisible
 
 internal fun playModeLabel(mode: PlayMode): String = when (mode) {
     PlayMode.Shuffle -> "随机播放"
