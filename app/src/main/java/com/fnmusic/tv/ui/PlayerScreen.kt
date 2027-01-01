@@ -65,6 +65,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -90,6 +92,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -525,6 +529,7 @@ internal fun ImmersivePlayer(
                 onInteraction = ::revealControls,
                 removalEnabled = !roaming,
                 bottomInset = if (roaming) 124.dp else 0.dp,
+                onDismiss = { queueVisible = false },
             )
         }
         Box(
@@ -1265,10 +1270,13 @@ internal fun PlaybackQueueOverlay(
     selectionEnabled: Boolean = true,
     removalEnabled: Boolean = true,
     bottomInset: Dp = 0.dp,
+    onDismiss: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     var focusedRowKey by remember { mutableStateOf<String?>(null) }
     var requestedFocusKey by remember { mutableStateOf<String?>(null) }
+    var panelBounds by remember { mutableStateOf<Rect?>(null) }
+    var scrimBounds by remember { mutableStateOf<Rect?>(null) }
     val requesterKeys = remember(items.map(PlaybackQueueItem::mediaId)) {
         val occurrences = mutableMapOf<String, Int>()
         items.map { item ->
@@ -1292,9 +1300,26 @@ internal fun PlaybackQueueOverlay(
             requestedFocusKey = relocationKey
         }
     }
-    Box(Modifier.fillMaxSize().background(FnColors.Scrim)) {
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(FnColors.Scrim)
+                .onGloballyPositioned { scrimBounds = it.boundsInRoot() }
+                .pointerInput(panelBounds, scrimBounds) {
+                    detectTapGestures { offset ->
+                        val panel = panelBounds ?: return@detectTapGestures
+                        val scrim = scrimBounds ?: return@detectTapGestures
+                        val rootPoint = Offset(
+                            scrim.left + offset.x,
+                            scrim.top + offset.y,
+                        )
+                        if (!panel.contains(rootPoint)) onDismiss()
+                    }
+                },
+        )
         Column(
             Modifier.fillMaxHeight().fillMaxWidth(0.43f).align(Alignment.CenterEnd)
+                .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                 .background(FnColors.Surface)
                 .padding(bottom = bottomInset)
                 .padding(horizontal = 24.dp, vertical = 28.dp),
